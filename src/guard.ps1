@@ -8,7 +8,8 @@
 #   -Caller     the waiting window's pid: told when the green line is about to print
 #   -Unlock     Explorer's right-click "Unlock with guard" on a sealed file or folder (Security Vault)
 #   -App        an app-only folder's shortcut: Windows' Yes, then its program opens as the folder's hidden account
-param([switch]$NoElevate, [switch]$Elevated, [string]$Cwd = '', [string]$ForUser = '', [int]$AttachTo = 0, [switch]$OwnWindow, [int]$Caller = 0, [string]$Unlock = '', [string]$App = '')
+#   -Version    guard --version (or -v): print the version and stop, no admin asked
+param([switch]$NoElevate, [switch]$Elevated, [string]$Cwd = '', [string]$ForUser = '', [int]$AttachTo = 0, [switch]$OwnWindow, [int]$Caller = 0, [string]$Unlock = '', [string]$App = '', [switch]$Version)
 # a path ending in \ would escape the closing quote on the next command line
 function Get-QuotedArg([string]$P) { if ($P.EndsWith('\')) { $P += '.' }; return "`"$P`"" }
 
@@ -16,6 +17,7 @@ try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 . "$here\guard-shell.ps1"
+if ($Version) { Write-Host "guard $script:GuardVersion"; return }
 
 # --- elevation -------------------------------------------------------------
 if ($App -and -not (Test-GuardAdmin) -and -not $NoElevate) {

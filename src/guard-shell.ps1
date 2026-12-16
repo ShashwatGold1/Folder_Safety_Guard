@@ -698,6 +698,7 @@ function Show-Status([switch]$All) {
         Show-FolderBlock (Cur) $script:Cfg.current $w
     }
     Say $line
+    Say ("version   guard {0}" -f $script:GuardVersion) 'DarkGray'
     Say ""
     Show-VaultLine
     Show-NextLines $w
