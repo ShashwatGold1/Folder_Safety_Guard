@@ -396,7 +396,16 @@ try {
     }
     foreach ($fn in $runtime) {
         # -Source: already checked files (update) or a local folder (tests)
-        if ($Source) { $got[$fn] = [IO.File]::ReadAllBytes((Join-Path $Source $fn)) }
+        if ($Source -and (Test-Path -LiteralPath (Join-Path $Source $fn))) { $got[$fn] = [IO.File]::ReadAllBytes((Join-Path $Source $fn)) }
+        elseif ($Source -and -not $Update) { throw "$fn is missing in $Source" }
+        elseif ($Source) {
+            # an older guard updating: it staged only the files IT knew. A file new in this release
+            # comes from the same signed list (checked with this file's key), same version only.
+            try {
+                if (-not $rel) { $rel = Get-SignedRelease; if ($To -and "$($rel.version)" -ne $To) { throw "the release changed while updating ($To $arrow $($rel.version)). run update again" } }
+                $got[$fn] = Get-SignedFile $rel "src/$fn"
+            } catch { StepFail 'files' $_.Exception.Message; Fail-Out 'the guard files on GitHub could not be trusted' 'nothing was changed. run update again later; if it stays, report it on GitHub'; return }
+        }
         else {
             try { $got[$fn] = Get-SignedFile $rel "src/$fn" }
             catch { StepFail 'files' $_.Exception.Message; Fail-Out 'the guard files on GitHub could not be trusted' 'nothing was changed. run the install line again later; if it stays, report it on GitHub'; return }

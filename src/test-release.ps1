@@ -65,6 +65,15 @@ try {
     $k = Get-CodeKeys ([IO.File]::ReadAllText("$repo\src\guard-core.ps1")) ([IO.File]::ReadAllText("$repo\install.ps1"))
     Check 'install.ps1 and guard-core.ps1 have the same release key' ($k[0] -ceq $k[1])
     Check 'the test key overrides only in test mode (non-admin here)' ((Get-GuardReleaseKey) -eq $key)
+    # the signer takes the file list from the commit it signs (an older installed signer once
+    # left a new file out); install.ps1 must list the same files
+    $rt = Get-CodeRuntime ([IO.File]::ReadAllText("$repo\src\guard-core.ps1"))
+    Check 'signer reads the file list from guard-core.ps1' (($rt -join ',') -eq ($script:GuardRuntime -join ','))
+    $inst = [IO.File]::ReadAllText("$repo\install.ps1")
+    Check 'install.ps1 lists the same files' ($inst -match [regex]::Escape("`$runtime = @('" + ($script:GuardRuntime -join "','") + "')"))
+    Check 'file list with a path in it refused' ($null -eq (Get-CodeRuntime "`$script:GuardRuntime = @('guard-core.ps1','..\evil.ps1')"))
+    Check 'file list without guard-core refused' ($null -eq (Get-CodeRuntime "`$script:GuardRuntime = @('guard.ps1')"))
+    Check 'install -Update fetches a file the old guard did not stage' ($inst -match 'elseif \(\$Source\) \{' -and $inst -match 'Get-SignedFile \$rel "src/\$fn"')
 
     Write-Host "`n== the signer itself runs (not only its functions) ==" -ForegroundColor Cyan
     # a folder that isn't a git repo: it must answer and stop at once (a Git helper that called

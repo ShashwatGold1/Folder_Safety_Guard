@@ -11,10 +11,12 @@
 # so nobody else (an AI agent included) can publish a release that guard accepts.
 #   -SignCommit, -NewKey, -SignOut   used by the script itself for the elevated part
 #   -Lib                             tests: define the functions only
+#   -LocalSigner                     use this repo's signer even when guard is installed (once, when
+#                                    the installed signer is too old to sign the new code)
 # (parameter names nobody else uses: dot-sourced with -Lib, each one becomes a variable in the
 #  caller, and PowerShell names ignore case - a -Repo would wipe a test's own $repo)
 param([switch]$Setup, [string]$SignRepo = '', [switch]$Lib,
-      [string]$SignCommit = '', [switch]$NewKey, [string]$SignOut = '', [string]$SignKeyName = 'guard-release')
+      [string]$SignCommit = '', [switch]$NewKey, [string]$SignOut = '', [string]$SignKeyName = 'guard-release', [switch]$LocalSigner)
 
 if (-not $Lib) { $ErrorActionPreference = 'Stop' }
 $signHere = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -78,6 +80,14 @@ function Get-CodeKeys([string]$CoreText, [string]$InstallText) {
     if ($InstallText -match "\`$releaseKey\s*=\s*'([^']*)'") { $b = $Matches[1] }
     return @($a, $b)
 }
+function Get-CodeRuntime([string]$CoreText) {
+    # the file list ($script:GuardRuntime) written in a guard-core.ps1; only plain guard*.ps1 names
+    if ($CoreText -notmatch "\`$script:GuardRuntime\s*=\s*@\(([^)]*)\)") { return $null }
+    $n = @([regex]::Matches($Matches[1], "'([^']*)'") | ForEach-Object { $_.Groups[1].Value })
+    if ($n.Count -eq 0 -or @($n | Where-Object { $_ -notmatch '^guard[\w-]*\.ps1$' }).Count) { return $null }
+    if ($n -notcontains 'guard-core.ps1') { return $null }
+    return $n
+}
 function New-GuardReleaseFolder([string]$Root, [string]$Commit, $FileBytes, [string]$Version, $Signer) {
     # tests: a fake "GitHub" folder (file://): <Root>\<commit>\... and <Root>\main\release.*
     # $FileBytes: repo path -> bytes; $Signer: { param([byte[]]$d) <signature bytes> }
@@ -126,6 +136,11 @@ if ($SignCommit) {
     if (-not (Test-ReleaseKeyExists $SignKeyName)) { Exit-Signer 1 'no release key on this PC: run  guard-sign.ps1 -Setup  first' }
     $base = Get-GuardReleaseBase; $bytes = @{}; $h = @{}
     try {
+        # the file list comes from the commit being signed, not from this (maybe older) signer:
+        # a file added since the installed guard must be in the list too
+        $c0 = (New-Object Text.UTF8Encoding($false)).GetString((Get-GuardBytes "$base/$SignCommit/src/guard-core.ps1"))
+        $rt = Get-CodeRuntime $c0; if (-not $rt) { throw 'no file list (GuardRuntime) in guard-core.ps1' }
+        $script:GuardRuntime = $rt
         foreach ($f in Get-GuardReleaseFiles) { $bytes[$f] = Get-GuardBytes "$base/$SignCommit/$f"; $h[$f] = Get-GuardSha256 $bytes[$f] }
     } catch { Exit-Signer 1 ("couldn't download commit $SignCommit from GitHub: " + $_.Exception.Message) }
     $u8 = New-Object Text.UTF8Encoding($false)
@@ -163,7 +178,11 @@ try {
     # the elevated part: the copy in Program Files when guard is installed (only admins can change
     # it). Before that (the very first -Setup) this copy, which any program running as you could edit.
     $pf = Get-GuardProgramFiles; $signer = Join-Path $pf 'guard\guard-sign.ps1'
-    if (-not (Test-Path -LiteralPath $signer)) {
+    if ($LocalSigner) {
+        $signer = $MyInvocation.MyCommand.Path
+        if (Git status --porcelain -- src/guard-sign.ps1 src/guard-core.ps1) { throw 'the signer here differs from git: commit it first' }
+        Say "using this repo's signer (not the installed one): check it is the code you pushed." 'Yellow'
+    } elseif (-not (Test-Path -LiteralPath $signer)) {
         $signer = $MyInvocation.MyCommand.Path
         Say "guard isn't installed: using this copy of the signer. later releases use the one in Program Files." 'Yellow'
     }
