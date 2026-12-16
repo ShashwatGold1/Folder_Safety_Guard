@@ -47,6 +47,8 @@ function Initialize-GuardDataDir {
         $removed += $x.Name
         Remove-Item -LiteralPath $x.FullName -Recurse -Force -ErrorAction SilentlyContinue
     }
+    # the app-only passwords: never readable by users (the reset above made it inherit Users: read)
+    if (Get-Command Protect-GuardAppKeysFile -ErrorAction SilentlyContinue) { Protect-GuardAppKeysFile }
     return @($removed | Select-Object -Unique)
 }
 

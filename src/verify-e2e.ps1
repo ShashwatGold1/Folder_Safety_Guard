@@ -170,7 +170,7 @@ Section 'install (real: Program Files + SYSTEM task)'
 $o = & "$repo\install.ps1" -NoElevate 6>&1 | Out-String
 Write-Host $o -ForegroundColor DarkGray
 Check 'Guard is Installed Successfully.' ($o -cmatch 'Guard is Installed Successfully\.')
-Check 'all 9 modules + guard.cmd in Program Files' ((@('guard.ps1','guard-shell.ps1','guard-core.ps1','guard-config.ps1','guard-watch.ps1','guard-badges.ps1','guard-sign.ps1','guard-check.ps1','guard-vault.ps1','guard.cmd') | Where-Object { -not (Test-Path "$prefix\$_") }).Count -eq 0)
+Check 'all 10 modules + guard.cmd in Program Files' ((@('guard.ps1','guard-shell.ps1','guard-core.ps1','guard-config.ps1','guard-watch.ps1','guard-badges.ps1','guard-sign.ps1','guard-check.ps1','guard-vault.ps1','guard-app.ps1','guard.cmd') | Where-Object { -not (Test-Path "$prefix\$_") }).Count -eq 0)
 Check 'no test files installed' (-not (Test-Path "$prefix\test-core.ps1") -and -not (Test-Path "$prefix\attack-limited.ps1"))
 # (not $b: names ignore case, $b would overwrite $B, the Beta folder)
 $dbl = @(Get-ChildItem "$prefix\*.ps1" | Where-Object { $fb = [IO.File]::ReadAllBytes($_.FullName); -not ($fb[0] -eq 0xEF -and $fb[1] -eq 0xBB -and $fb[2] -eq 0xBF) -or ($fb[3] -eq 0xEF -and $fb[4] -eq 0xBB -and $fb[5] -eq 0xBF) })
@@ -408,7 +408,7 @@ Check 'help edit: long text' ((Out-Of 'help edit') -match 'If you forget, the ne
 Check 'help all: every command' (((Out-Of 'help all') -match 'uninstall') -and ((Out-Of 'help all') -match 'skip'))
 Check 'help nosuch: says no command' ((Out-Of 'help dleete') -match 'did you mean  delete')
 Check 'typo: did you mean' ((Out-Of 'delet amazon') -match 'did you mean  delete')
-Check 'help (plain) = command table' ((Out-Of 'help') -match 'Current folder')
+Check 'help (plain) = command table' ((Out-Of 'help') -match 'This folder')
 Check 'list: shows files' ((Out-Of 'list') -match 'amazon-checkout.png')
 
 # ---------------------------------------------------------------------------
@@ -506,9 +506,19 @@ try {
         Write-Host ("      open: " + (@((Read-VaultState).open) | ConvertTo-Json -Compress) + "  marker size " + (Size "$A\marker.txt")) -ForegroundColor DarkGray
         Write-Host ("      watchers: " + @(Watchers).Count) -ForegroundColor DarkGray
     }
+    # init while it is on: sealed by init itself, before it says Protected (real owner, locks, SYSTEM guard running)
+    $N = Join-Path $root 'vault-new\Nu'; New-Item -ItemType Directory "$N\in" -Force | Out-Null
+    Set-Content "$N\one.txt" 'TOPSECRET-e2e-one'; Set-Content "$N\in\two.txt" 'TOPSECRET-e2e-two'; Start-Sleep -Seconds 3
+    $o = Out-Of "init $N"; $s1 = Size "$N\one.txt"; $s2 = Size "$N\in\two.txt"; Write-Host $o -ForegroundColor DarkGray
+    Check 'init while it is on: Protected, every file sealed right then' (($o -cmatch 'Folder is Protected Successfully\.') -and $o -match 'sealing\s+2 files' -and $s1 -eq 0 -and $s2 -eq 0)
+    Check '... placeholders locked, one vault for the folder' ((IsLocked "$N\one.txt") -and (IsLocked "$N\in\two.txt") -and @((Read-VaultState).vaults | Where-Object { $_.path -eq $N }).Count -eq 1)
     Q $vpin; $o = Out-Of 'security vault off'; Write-Host $o -ForegroundColor DarkGray
     Check 'security vault off: Security Vault is Off.' ($o -cmatch 'Security Vault is Off\.')
     Check 'every file back, with its last change' (((Get-Content "$A\marker.txt" -Raw) -match 'marker-changed') -and ((Get-Content "$A\later.txt" -Raw) -match 'e2e-later') -and (Size "$A\amazon-checkout.png") -gt 0 -and (Size "$B2\invoice.pdf") -gt 0)
+    Check 'the folder added while it was on comes back too' (((Get-Content "$N\one.txt" -Raw) -match 'e2e-one') -and ((Get-Content "$N\in\two.txt" -Raw) -match 'e2e-two'))
+    $script:Cfg.current = [array]::IndexOf(@($script:Cfg.folders | ForEach-Object { $_.path }), $N)
+    if ($script:Cfg.current -ge 0) { Q 1; Out-Of 'remove' | Out-Null }
+    Check '... and is out of the list again' (@($script:Cfg.folders | Where-Object { $_.path -eq $N }).Count -eq 0)
     Check 'back under normal protection' ((IsLocked "$A\marker.txt") -and (IsLocked "$A\later.txt") -and (IsLocked "$A\amazon-checkout.png"))
     Check 'the right-click entry is gone' ($null -eq (Menu-Cmd))
     Check 'badges: the normal lock again' (-not ((Get-Content $badgeFile) -match '^(sealed|unsealed)\|'))

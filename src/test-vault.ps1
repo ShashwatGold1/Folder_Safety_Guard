@@ -90,6 +90,53 @@ try {
     Age "$B\fresh.txt"; Tick -New @("$B\fresh.txt")
     Check '... and is sealed a moment later' ((Size "$B\fresh.txt") -eq 0)
 
+    Write-Host "`n== init while the vault is on: sealed before it says Protected ==" -ForegroundColor Cyan
+    # (no Tick in here: the background guard must not be needed)
+    $C = Join-Path $tmp 'up\Gamma'; New-Item -ItemType Directory "$C\in" -Force | Out-Null
+    Set-Content "$C\one.txt" 'TOPSECRET-one'; Set-Content "$C\in\two.txt" 'TOPSECRET-two'; Set-Content "$C\ro.txt" 'TOPSECRET-ro'
+    Age "$C\one.txt"; Age "$C\in\two.txt"; Age "$C\ro.txt"; (Get-Item "$C\ro.txt").IsReadOnly = $true
+    Set-Content "$C\justnow.txt" 'TOPSECRET-justnow'
+    $script:atSay = $null; $sayWas = ${function:Say}
+    $script:sayDir = $C
+    function Say([string]$t, $sayColor) { if ($t -match 'Protected Successfully') { $script:atSay = [bool](Has-Secret $script:sayDir) }; Write-Host $t }
+    $o = Out-Of "init $C"
+    Check 'says Protected, and how many were sealed' (($o -cmatch 'Folder is Protected Successfully\.') -and $o -match 'sealing\s+4 files')
+    Check 'nothing readable at the moment it says Protected' ($script:atSay -eq $false)
+    Check 'every file is a placeholder, subfolders, read-only and just-saved ones too' ((Size "$C\one.txt") -eq 0 -and (Size "$C\in\two.txt") -eq 0 -and (Size "$C\ro.txt") -eq 0 -and (Size "$C\justnow.txt") -eq 0)
+    Check 'the earlier folders stay sealed' (@((Read-VaultState).vaults).Count -eq 3 -and (Size "$A\alpha.txt") -eq 0)
+    Feed @($pin); Unlock-Of "$C\one.txt" | Out-Null
+    Check 'the same PIN opens a file in the new folder' ((Get-Content "$C\one.txt" -Raw) -match 'TOPSECRET-one')
+    Tick -Since (Get-Date).AddMinutes(1)   # locked again
+
+    $D = Join-Path $tmp 'up2\Delta'; New-Item -ItemType Directory $D -Force | Out-Null
+    Set-Content "$D\free.txt" 'TOPSECRET-free'; Set-Content "$D\held.txt" 'TOPSECRET-held'; Age "$D\free.txt"; Age "$D\held.txt"
+    $hold = [IO.File]::Open("$D\held.txt", 'Open', 'Read', 'ReadWrite')
+    $o = Out-Of "init $D"; $hold.Dispose()
+    Check 'a file open in a program: never says Protected, names the file' (($o -cnotmatch 'Protected Successfully') -and $o -match 'NOT everything is sealed: 1 file' -and $o -match 'open in another program\s+held\.txt')
+    Check '... the others are sealed, the open one is untouched' ((Size "$D\free.txt") -eq 0 -and (Get-Content "$D\held.txt" -Raw) -match 'TOPSECRET-held')
+    Tick -Full
+    Check '... and the background guard seals it once it is closed' ((Size "$D\held.txt") -eq 0)
+
+    $E = Join-Path $tmp 'up3\Eps'; New-Item -ItemType Directory $E -Force | Out-Null; Set-Content "$E\r.txt" 'TOPSECRET-restored'; Age "$E\r.txt"
+    $script:atSay = $null; $script:sayDir = $E
+    $mem = [pscustomobject]@{ folders = @([pscustomobject]@{ path = $E; name = 'Eps'; skip = @(); added = '' }) }
+    Invoke-GuardRestore -Memory $mem -Where 'test' -NoAsk 6>&1 | Out-Null
+    Check 'restoring a folder from its memory: sealed before it says Protected too' ($script:atSay -eq $false -and (Size "$E\r.txt") -eq 0)
+    ${function:Say} = $sayWas
+
+    Write-Host "`n== a real file that can't be removed keeps its bytes ==" -ForegroundColor Cyan
+    $F = Join-Path $tmp 'keep.txt'; Set-Content $F 'TOPSECRET-keep'
+    $hold = [IO.File]::Open($F, 'Open', 'Read', 'ReadWrite')   # others may write, nobody may delete
+    $threw = $false; try { Remove-VaultPlain $F } catch { $threw = $true }
+    $hold.Dispose()
+    Check 'open elsewhere: refused, not wiped' ($threw -and (Get-Content $F -Raw) -match 'TOPSECRET-keep')
+    Invoke-Icacls @($tmp, '/deny', ($script:User + ':(DC)')) | Out-Null; Invoke-Icacls @($F, '/deny', ($script:User + ':(DE)')) | Out-Null
+    $threw = $false; try { Remove-VaultPlain $F } catch { $threw = $true }
+    Check 'locked against delete: refused, not wiped' ($threw -and (Get-Content $F -Raw) -match 'TOPSECRET-keep')
+    Invoke-Icacls @($F, '/remove:d', $script:User) | Out-Null; Invoke-Icacls @($tmp, '/remove:d', $script:User) | Out-Null
+    Remove-VaultPlain $F
+    Check 'free again: removed' (-not (Test-Path $F))
+
     Write-Host "`n== a changed sealed copy is refused ==" -ForegroundColor Cyan
     $v = Get-SecureVault (Read-VaultState) $B; $gv = Get-SecureGv $v 'gamma.txt'
     $orig = [IO.File]::ReadAllBytes($gv); $bad = [byte[]]$orig.Clone(); $bad[$bad.Length - 5] = $bad[$bad.Length - 5] -bxor 1; [IO.File]::WriteAllBytes($gv, $bad)
@@ -127,6 +174,7 @@ try {
     Check 'the old vault commands are gone' ((Out-Of 'unvault x') -match 'unknown command' -and (Out-Of 'open x') -match 'unknown command')
 } finally {
     foreach ($n in 'GUARD_VAULT_ROOT', 'GUARD_VAULT_SOFTCHIP', 'GUARD_VAULT_NOACCOUNT', 'GUARD_VAULT_CODE') { Set-Item "env:$n" '' }
+    foreach ($x in $C, $D, $E) { if ($x -and (Test-Path -LiteralPath $x)) { Unlock-GuardTree -Folder $x -User $script:User | Out-Null } }   # locked by init
     Remove-Item -LiteralPath $tmp -Recurse -Force -EA SilentlyContinue
 }
 Write-Host "`n$script:pass passed, $script:fail failed"

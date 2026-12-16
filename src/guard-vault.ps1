@@ -156,8 +156,8 @@ function Read-VaultState {
         if (-not $best -or [string]$s.saved -gt [string]$best.saved) { $best = $s }
     }
     if ($best) {
-        foreach ($k in 'vaults', 'open') { if (-not $best.PSObject.Properties[$k]) { $best | Add-Member -NotePropertyName $k -NotePropertyValue @() } }
-        $best.vaults = @($best.vaults | Where-Object { $_ }); $best.open = @($best.open | Where-Object { $_ })
+        foreach ($k in 'vaults', 'open', 'appOpen') { if (-not $best.PSObject.Properties[$k]) { $best | Add-Member -NotePropertyName $k -NotePropertyValue @() } }
+        $best.vaults = @($best.vaults | Where-Object { $_ }); $best.open = @($best.open | Where-Object { $_ }); $best.appOpen = @($best.appOpen | Where-Object { $_ })
     }
     return $best
 }
@@ -285,12 +285,14 @@ function Read-VaultFile([string]$Gv, [string]$Out, $Priv, [byte[]]$FileKey = $nu
     } finally { $fs.Dispose() }
 }
 function Remove-VaultPlain([string]$Path) {
-    # overwrite with zeros, then delete (on an SSD old blocks may linger: C: BitLocker covers them)
-    try {
-        $s = [IO.File]::Open($Path, 'Open', 'Write', 'None')
-        try { $z = New-Object byte[] 1048576; $left = $s.Length; while ($left -gt 0) { $n = [Math]::Min($left, $z.Length); $s.Write($z, 0, $n); $left -= $n }; $s.Flush() } finally { $s.Dispose() }
-    } catch { }
-    Remove-Item -LiteralPath $Path -Force -ErrorAction Stop
+    # overwrite with zeros, then delete (on an SSD old blocks may linger: C: BitLocker covers them).
+    # The right to delete is taken when it is opened: a file that can't go right now throws here,
+    # with every byte still in it. (Zeros left behind would be sealed over the good copy next time.)
+    $it = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    if ($it.IsReadOnly) { $it.IsReadOnly = $false }
+    $s = New-Object IO.FileStream($Path, [IO.FileMode]::Open, [IO.FileAccess]::Write, [IO.FileShare]::None, 4096, [IO.FileOptions]::DeleteOnClose)
+    try { $z = New-Object byte[] 1048576; $left = $s.Length; while ($left -gt 0) { $n = [Math]::Min($left, $z.Length); $s.Write($z, 0, $n); $left -= $n }; $s.Flush() } finally { $s.Dispose() }
+    if (Test-Path -LiteralPath $Path) { throw 'the real file could not be removed' }
 }
 
 # ---- paths a program without admin rights could bend ------------------------------------
@@ -375,6 +377,18 @@ function Set-SecurePlaceholder([string]$Full, [datetime]$When, [string]$User) {
     if (Test-VaultNoAcl) { return }
     Lock-GuardFile -Path $Full -User $User -Force | Out-Null
     Invoke-Icacls @($Full, '/deny', ($User + ':(W)')) | Out-Null
+    # an app-only folder's program may use your folders like you: nor may it write into a placeholder
+    # (anything written in would be sealed over the real file)
+    foreach ($a in Get-VaultAppSids) { Invoke-Icacls @($Full, '/deny', "*${a}:(W)") | Out-Null }
+}
+$script:VaultAppSids = @(); $script:VaultAppSidsAt = [datetime]::MinValue
+function Get-VaultAppSids {
+    # the hidden accounts of app-only folders (asked again every 30 seconds)
+    if (((Get-Date) - $script:VaultAppSidsAt).TotalSeconds -gt 30) {
+        $script:VaultAppSids = @(try { Get-LocalUser -Name 'guard-app-*' -ErrorAction Stop | ForEach-Object { $_.SID.Value } } catch { })
+        $script:VaultAppSidsAt = Get-Date
+    }
+    return @($script:VaultAppSids)
 }
 function New-SecureVaultEntry($S, [string]$Folder) {
     $v = [pscustomobject]@{ id = [guid]::NewGuid().ToString('N').Substring(0, 12); path = $Folder.TrimEnd('\'); root = (Get-VaultRootFor); added = (Get-Date).ToString('o') }
@@ -402,7 +416,7 @@ function Protect-SecureFile($S, $V, [string]$Full, [string]$User, $Priv = $null)
     if ($h3 -ne $h1) { Remove-Item -LiteralPath $new -Force -EA SilentlyContinue; return 'busy' }   # changed meanwhile
     Move-Item -LiteralPath $new -Destination $gv -Force
     try { Set-VaultOwner $gv $S.ownerSid } catch { }
-    if (-not (Test-VaultNoAcl)) { Unlock-GuardFile -Path $Full -User $User | Out-Null }
+    Unlock-GuardFile -Path $Full -User $User | Out-Null
     try { Remove-VaultPlain $Full } catch { return 'busy' }
     Set-SecurePlaceholder $Full $when $User
     return 'sealed'
@@ -507,6 +521,81 @@ function Invoke-SecureTick([string]$User, $Cfg, [datetime]$Since = [datetime]::M
     }
     return [bool]$done
 }
+function Protect-SecureFolders($Folders, [string]$User, [int]$WaitSec = 10) {
+    # init (and restore) while the vault is on: seal these folders now, not at the background
+    # guard's next check. Returns @{ Sealed = count; Left = @({ Name; Reason }) }.
+    # The vault's lock is only taken with -VaultTry, a few seconds at a time: never without it,
+    # and the background guard and an unlock window get their turn. The folder is written into the
+    # vault's state before its first file is sealed, so stopping halfway loses nothing.
+    $nowRes = @{ Sealed = 0; Left = @() }
+    foreach ($nowF in @($Folders)) {
+        $nowTodo = New-Object 'System.Collections.Generic.Queue[string]'
+        $nowWhy = @{}; $nowReady = @{ ok = $false }
+        foreach ($x in @(Get-SecureFolderFiles $nowF)) { if ($x.Name -notlike '*.guard-*') { $nowTodo.Enqueue($x.FullName) } }
+        $nowLast = Get-Date; $nowErr = $null
+        while ($nowTodo.Count -or -not $nowReady.ok) {
+            $nowBefore = $nowTodo.Count; $nowWasReady = $nowReady.ok
+            $nowRetry = New-Object 'System.Collections.Generic.List[string]'
+            $nowGot = $false
+            try {
+                $nowGot = Update-VaultState -VaultTry {
+                    param($st)
+                    if (-not $st.on) { throw 'the Security Vault was turned off' }
+                    $v = Get-SecureVault $st $nowF.path
+                    if (-not $v) { $v = New-SecureVaultEntry $st $nowF.path; try { Set-VaultOwner (Get-VaultDir $v) $st.ownerSid } catch { } }
+                    if (-not $nowReady.ok) { $nowReady.ok = $true; return }   # saved first, files from the next turn on
+                    $until = (Get-Date).AddSeconds(3)
+                    while ($nowTodo.Count -and (Get-Date) -lt $until) {
+                        $p = $nowTodo.Dequeue()
+                        if ((Get-SecureOpen $st $p) -or (Test-SecurePlaceholder $v $p)) { continue }
+                        $r = 'busy'
+                        try {
+                            $age = ((Get-Date) - (Get-Item -LiteralPath $p -Force -ErrorAction Stop).LastWriteTime).TotalSeconds
+                            if ($age -lt 0 -or $age -ge 2) { $r = Protect-SecureFile $st $v $p $User }
+                        } catch { if (-not (Test-Path -LiteralPath $p)) { $r = 'gone' } else { $r = 'fail: ' + $_.Exception.Message } }
+                        if ($r -eq 'sealed') { $nowRes.Sealed++ }
+                        elseif ($r -eq 'busy') { $nowRetry.Add($p) }
+                        elseif ($r -ne 'gone') { $nowWhy[$p] = ($r -replace '^fail: ', '') }
+                    }
+                }
+            } catch { $nowReady.ok = $nowWasReady; $nowErr = $_.Exception.Message }
+            foreach ($p in $nowRetry) { $nowTodo.Enqueue($p) }
+            if ($nowErr) { break }
+            if ($nowTodo.Count -lt $nowBefore -or ($nowReady.ok -and -not $nowWasReady)) { $nowLast = Get-Date; if (-not $nowRetry.Count) { continue } }
+            if (((Get-Date) - $nowLast).TotalSeconds -ge $WaitSec) { break }
+            if ($nowTodo.Count -or -not $nowReady.ok) { Start-Sleep -Milliseconds 400 }
+        }
+        # the disk decides, not the counters: any real file still there is named
+        $s = Read-VaultState; $v = $null; if ($s) { $v = Get-SecureVault $s $nowF.path }
+        foreach ($x in @(Get-SecureFolderFiles $nowF)) {
+            if ($v -and ((Get-SecureOpen $s $x.FullName) -or (Test-SecurePlaceholder $v $x.FullName))) { continue }
+            $why = $nowWhy[$x.FullName]
+            if (-not $why) { $why = $nowErr }
+            if (-not $why) { if (Test-GuardBusy $x.FullName) { $why = 'open in another program' } else { $why = 'guard was busy, or the file just changed' } }
+            $nowRes.Left += [pscustomobject]@{ Name = $x.Name; Reason = (([string]$why -split "`n")[0]) }
+        }
+    }
+    return $nowRes
+}
+function Show-SecureFolders($Folders) {
+    # the sealing part of init and restore. Returns how many files are still readable (0 = all sealed)
+    if (-not (Test-SecurityOn)) { return 0 }
+    $res = Invoke-WithDots '  sealing' { Protect-SecureFolders $Folders $script:User }
+    Write-GuardBadges -Config $script:Cfg
+    $left = @($res.Left)
+    if (-not $left.Count) { Ok 'sealing' ("{0} files" -f $res.Sealed) 'only your PIN opens them'; return 0 }
+    Say ""; Say "    not sealed yet: anyone on this PC can still read these" 'Yellow'
+    foreach ($g in ($left | Group-Object Reason)) {
+        $names = @($g.Group | Select-Object -First 5 | ForEach-Object Name) -join ', '
+        if ($g.Count -gt 5) { $names += " ... and {0} more" -f ($g.Count - 5) }
+        Say ("    {0}  {1,-34} {2}" -f $g.Count, $g.Name, $names) 'Yellow'
+    }
+    return $left.Count
+}
+function Show-SecureLeft([int]$Count) {
+    Say ("  Protected from deleting, but NOT everything is sealed: {0} file(s) above." -f $Count) 'Red'
+    Say "  fix the reason shown (close the program): the background guard tries again every 5 minutes" 'Red'
+}
 
 # =========================== the commands (guard's window) =================================
 function Read-VaultSecret([string]$Prompt) { return (Read-CheckSecret $Prompt) }
@@ -593,6 +682,8 @@ function Cmd-SecurityOn {
     if ($s -and $s.on) { Say "  Security Vault is already On." 'Green'; return }
     $folders = @($script:Cfg.folders | Where-Object { $_.path -and (Test-Path -LiteralPath $_.path) })
     if (-not $folders.Count) { Say "  no protected folder yet. type  init  in a folder first, then  security vault on" 'Red'; return }
+    $appOnly = @($folders | Where-Object { $_.app -and $_.app.account })
+    foreach ($a in $appOnly) { if (Test-GuardAppRunning $a.app.account) { Say ("  {0} is open in {1}. close it first, then  security vault on" -f $a.name, [IO.Path]::GetFileName($a.app.exe)) 'Red'; return } }
     if (@($folders | Where-Object { $_.editing }).Count) { Say "  a folder is unlocked for editing. type  resume all  first, then  security vault on" 'Red'; return }
     $all = @()
     foreach ($f in $folders) {
@@ -613,6 +704,8 @@ function Cmd-SecurityOn {
         Initialize-VaultRoot (Get-VaultRootFor) $s.ownerSid
         if ($new) { Save-VaultState $s }   # the keys are kept before anything depends on them
     } catch { Say ("  FAIL  {0}. nothing was changed." -f $_.Exception.Message) 'Red'; if ($new) { Remove-VaultChipKey $s.keyName }; return }
+    # app-only folders: sealed like the others; their program gets a working copy from now on
+    foreach ($a in $appOnly) { $sid = Get-GuardAppSid $a.app.account; if ($sid) { [void](Set-GuardAppSealed $a.path $script:User $sid) } }
 
     # 1: a sealed, checked copy of every file. The folders don't change yet.
     $res = Invoke-WithDots '  sealing' {
@@ -635,6 +728,7 @@ function Cmd-SecurityOn {
         foreach ($p in $res.Plan) { Remove-Item -LiteralPath $p.New -Force -EA SilentlyContinue }
         foreach ($m in $res.Made) { Remove-Item -LiteralPath (Get-VaultDir $m) -Recurse -Force -EA SilentlyContinue }
         $ids = @($res.Made | ForEach-Object { $_.id }); $s.vaults = @($s.vaults | Where-Object { $ids -notcontains $_.id })
+        foreach ($a in $appOnly) { $sid = Get-GuardAppSid $a.app.account; if ($sid) { [void](Set-GuardAppInPlace $a.path $script:User $sid) } }
         Say ("  FAIL  {0}" -f $res.Err) 'Red'; Say "  nothing was changed: every file is where it was." 'Red'
         $keys.Priv.Dispose(); return
     }
@@ -673,6 +767,7 @@ function Cmd-SecurityOff {
     if (-not (Test-VaultAdminOk)) { Say "  needs administrator" 'Red'; return }
     $s = Read-VaultState
     if (-not $s -or -not $s.on) { Say "  Security Vault is already Off."; return }
+    foreach ($rec in @($s.appOpen | Where-Object { $_ })) { Say ("  {0} is open in its program right now. close it first, then  security vault off" -f (Split-Path $rec.folder -Leaf)) 'Red'; return }
     Say ""; Say "  Security Vault off: every file comes back as a normal file, still protected from deleting."
     $keys = Read-VaultUnlock $s
     if (-not $keys) { Say "  nothing was changed." 'Red'; return }
@@ -710,6 +805,13 @@ function Cmd-SecurityOff {
     })
     $keys.Priv.Dispose()
     if (-not (Test-SecurityOn)) { Set-SecureMenu -Off }
+    # app-only folders: back to "only the program's account opens the folder itself"
+    $stillSealed = @(); $sv = Read-VaultState; if ($sv -and $sv.on) { $stillSealed = @($sv.vaults | ForEach-Object { $_.path }) }
+    foreach ($a in @($script:Cfg.folders | Where-Object { $_.app -and $_.app.account -and $_.path -and (Test-Path -LiteralPath $_.path) })) {
+        if ($stillSealed -contains $a.path.TrimEnd('\')) { continue }
+        $sid = Get-GuardAppSid $a.app.account
+        if ($sid -and -not (Set-GuardAppInPlace $a.path $script:User $sid)) { Say ("  {0}: could not be closed to everyone but {1} again. type  use <n>  then  app {2}" -f $a.name, [IO.Path]::GetFileName($a.app.exe), $a.app.exe) 'Red' }
+    }
     Write-GuardBadges -Config $script:Cfg
     Say ""
     if ($script:SecureBad) { Say ("  {0} file(s) could not come back: they stay sealed. type  security vault off  again." -f $script:SecureBad) 'Red' }
@@ -726,6 +828,8 @@ function Invoke-SecurityUnlock([string]$Path) {
     try { $full = (Resolve-Path -LiteralPath $full -ErrorAction Stop).ProviderPath.TrimEnd('\') } catch { Say "  not found." 'Red'; return 1 }
     $v = Get-SecureVault $s $full
     if (-not $v) { Say "  this is not in the Security Vault." 'Red'; return 1 }
+    $appF = @($script:Cfg.folders | Where-Object { $_.app -and $_.app.exe -and $_.path -and $_.path.TrimEnd('\') -ieq $v.path })[0]
+    if ($appF) { Say ("  this folder is app-only: only {0} opens it. use its shortcut." -f [IO.Path]::GetFileName($appF.app.exe)) 'Red'; return 1 }
     $targets = @()
     if (Test-Path -LiteralPath $full -PathType Container) { $targets = @(Get-ChildItem -LiteralPath $full -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object { Test-SecurePlaceholder $v $_.FullName } | ForEach-Object { $_.FullName }) }
     elseif (Test-SecurePlaceholder $v $full) { $targets = @($full) }

@@ -11,6 +11,7 @@ $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 . "$here\guard-core.ps1"
 . "$here\guard-config.ps1"
 . "$here\guard-vault.ps1"      # auto-close of open vault files (needs no PIN)
+. "$here\guard-app.ps1"        # an app-only working copy left open (crash, restart): sealed again
 
 if (-not $User) { $User = Get-GuardTestEnv 'GUARD_USER' }
 if (-not $User) { try { $User = Get-GuardUser } catch { } }
@@ -111,6 +112,7 @@ function Full-Check($cfg) {
     $done = Lock-Folders $cfg $null
     # Security Vault: any real file found in a protected folder is sealed
     if ($done -and $script:SecOn) { try { [void](Invoke-SecureTick -User $User -Cfg $cfg -Full) } catch { } }
+    if ($done -and $script:SecOn) { try { Invoke-GuardAppLeftovers -User $User -Cfg $cfg } catch { } }
     if ($done) { $script:LastFull = (Get-Date).ToString('o'); Write-WatchStatus 'full check done' }
     return $done
 }

@@ -21,7 +21,7 @@ param(
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
 $dot = [string][char]0x00B7; $arrow = [string][char]0x2192
 $ErrorActionPreference = 'Stop'
-$runtime = @('guard.ps1','guard-shell.ps1','guard-core.ps1','guard-config.ps1','guard-watch.ps1','guard-badges.ps1','guard-sign.ps1','guard-check.ps1','guard-vault.ps1')
+$runtime = @('guard.ps1','guard-shell.ps1','guard-core.ps1','guard-config.ps1','guard-watch.ps1','guard-badges.ps1','guard-sign.ps1','guard-check.ps1','guard-vault.ps1','guard-app.ps1')
 # Signed releases (see guard-core.ps1): files come only from the commit named in release.json,
 # and only when that list is signed with this key and every hash matches. Never from main as is.
 # guard-sign.ps1 -Setup writes the key here and in guard-core.ps1.

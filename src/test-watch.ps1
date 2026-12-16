@@ -24,7 +24,7 @@ Write-Host "`n== live watch locks a new file ==" -ForegroundColor Cyan
 # launch the watcher as a real background process (like the scheduled task does)
 # child inherits $env:GUARD_CONFIG from this process
 $proc = Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList @(
-    '-NoProfile','-ExecutionPolicy','Bypass','-File',"$PSScriptRoot\guard-watch.ps1",'-User',$user
+    '-NoProfile','-ExecutionPolicy','Bypass','-File',"`"$PSScriptRoot\guard-watch.ps1`"",'-User',"`"$user`""
 )
 Start-Sleep -Seconds 3
 Set-Content (Join-Path $shots 'live-new.png') 'x'

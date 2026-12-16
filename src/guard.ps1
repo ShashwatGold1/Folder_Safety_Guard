@@ -7,7 +7,8 @@
 #   -OwnWindow  guard runs in a window of its own (always, after the UAC click)
 #   -Caller     the waiting window's pid: told when the green line is about to print
 #   -Unlock     Explorer's right-click "Unlock with guard" on a sealed file or folder (Security Vault)
-param([switch]$NoElevate, [switch]$Elevated, [string]$Cwd = '', [string]$ForUser = '', [int]$AttachTo = 0, [switch]$OwnWindow, [int]$Caller = 0, [string]$Unlock = '')
+#   -App        an app-only folder's shortcut: Windows' Yes, then its program opens as the folder's hidden account
+param([switch]$NoElevate, [switch]$Elevated, [string]$Cwd = '', [string]$ForUser = '', [int]$AttachTo = 0, [switch]$OwnWindow, [int]$Caller = 0, [string]$Unlock = '', [string]$App = '')
 # a path ending in \ would escape the closing quote on the next command line
 function Get-QuotedArg([string]$P) { if ($P.EndsWith('\')) { $P += '.' }; return "`"$P`"" }
 
@@ -17,6 +18,18 @@ $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 . "$here\guard-shell.ps1"
 
 # --- elevation -------------------------------------------------------------
+if ($App -and -not (Test-GuardAdmin) -and -not $NoElevate) {
+    # app-only shortcut: only Windows' Yes, no guard window (a message only if it fails)
+    # (Security Vault on: a window of its own, for the PIN; it hides itself once the program is open)
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+    $sec = $false; try { $sec = Test-SecurityOn } catch { }
+    $hid = '-WindowStyle Hidden '; if ($sec) { $hid = '' }
+    $psi = "-NoProfile $hid-ExecutionPolicy Bypass -File `"$($MyInvocation.MyCommand.Path)`" -Elevated -ForUser `"$me`" -App " + (Get-QuotedArg $App)
+    $sp = @{ FilePath = (Get-GuardPowerShellExe); Verb = 'RunAs'; ArgumentList = $psi }
+    if (-not $sec) { $sp.WindowStyle = 'Hidden' }
+    try { Start-Process @sp | Out-Null } catch { }
+    return
+}
 if (-not (Test-GuardAdmin) -and -not $NoElevate) {
     # the elevated copy starts in System32 and gets no env from us: pass the folder along
     $cwd = (Get-Location).ProviderPath; if ($cwd.EndsWith('\')) { $cwd += '.' }   # "C:\" would escape the quote
@@ -62,6 +75,7 @@ if (-not $hadMaster -and $script:MemoryFoundIn) {
     Save-GuardConfig -Config $script:Cfg -User $script:User
     $script:Rebuilt = $script:MemoryFoundIn
 }
+if ($App) { exit (Invoke-GuardAppOpen $App) }
 if ($Unlock) {
     # right-click -> Unlock with guard: only the PIN question in this window, then it closes
     if ($OwnWindow) { try { $Host.UI.RawUI.WindowTitle = 'guard - unlock (administrator)' } catch { } }

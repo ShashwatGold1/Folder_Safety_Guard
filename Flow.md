@@ -1045,6 +1045,50 @@ guard> check
 
 ---
 
+## 19. App-only folders (only one program you pick can open the folder)
+
+```
+guard> app C:\Program Files\ABC\abc.exe
+
+  Data  ·  only abc.exe will open it
+  account   guard-app-1a2b3c       hidden, nobody signs in with it               ok
+  access    only guard-app-1a2b3c  you, Explorer, AI agents: access denied      ok
+  shortcut  ABC - Data (guard)     Desktop and Start                            ok
+
+  Folder is App-only: only abc.exe opened from its shortcut can open it.        <- green
+  the shortcut asks Windows' Yes. click Yes only when you opened it yourself.
+```
+
+- One hidden account per folder (`guard-app-xxxxxx`, not on the sign-in screen). Only it, SYSTEM and administrators may open the folder; owners are set to SYSTEM and grants copied in with moved files are removed. guard checks every item afterwards and undoes everything if one stays open.
+- The shortcut: Windows' Yes (programs without admin rights can't click it), then guard starts the program as the hidden account with its password, which is random, encrypted (DPAPI, this PC) and in a file only SYSTEM and administrators can read. The program reads, saves and deletes in the folder normally.
+- Tested refused for a program running as you (an AI agent): read, list, copy, `cmd type`, write, `icacls /grant`, `takeown`, the backup trick (`robocopy /b`), reading the stored passwords.
+- `app` shows it · `app open` opens it from guard · `app off` gives the folder back to you (still protected from deleting); the account and shortcut go. `remove` and `uninstall` do the same.
+- Your folders too: the program may use your Desktop, Documents, Downloads, Pictures, Music and Videos like you (read + save). guard's delete lock is put on every protected folder for its account too, and it can't write into a sealed placeholder.
+- `move folder` waits until `app off` (the shortcut points at the path).
+
+### With the Security Vault on
+
+```
+Normal user (you, AI agents)     App user (hidden)                 Guard user (hidden, off)
+  folder: empty placeholders       the allowed program               the encrypted vault
+  shortcut -> Yes -> PIN  ----->   working copy:                     <- guard copies each save in
+                                   <its Documents>\<folder>             (never the program)
+```
+
+- The folder stays sealed like every vault folder; the program's account may not touch it at all. Right-click "Unlock with guard" is refused for it: only the program opens it.
+- The shortcut: Windows' Yes, then guard's own window asks the PIN (a wrong PIN opens nothing). guard opens every file into a working copy in the hidden account's own Documents (only that account, SYSTEM and administrators), starts the program there, and the window hides.
+- Every 5 seconds guard puts finished saves into the vault (new files get a placeholder). When the program closes: the last saves go in, files it deleted or renamed go from the vault too, and the working copy is overwritten and removed.
+- A crash, sign-out or restart: the background guard finds the working copy (every 5 minutes) and finishes the same way.
+- `security vault on` / `off` with an app-only folder: works; the program must be closed (`off` and `app off` wait while it is open).
+- Tested refused for a program running as you while it is open: reading, listing, copying, `cmd type`, writing, `icacls /grant`, `takeown`, `robocopy /b` on the working copy; reading, writing, deleting the placeholders; listing or reading the vault.
+- Stays possible, honestly:
+  - whatever the program starts (plugins, its Open/Save dialog) has the same access, and an administrator can read anything (with the vault on: only while the program is open).
+  - a copy the program saves into one of your normal folders ("Save As") is not protected.
+  - an AI agent can click the shortcut too; Windows then asks Yes (vault on: then the PIN). Click Yes only when you opened it.
+  - you can't open the folder in Explorer or copy files in or out yourself: only through the program (or `app off`).
+  - a program that runs only one copy must be closed first; Microsoft Store apps may not run under another account at all.
+  - a program installed in your own folders (not Program Files) can be swapped by programs you run: guard warns.
+
 ## 18. Security Vault (nobody reads a file without the PIN)
 
 One command turns it on for every protected folder. Everything else happens by itself.
@@ -1092,7 +1136,8 @@ guard> security vault off
   - the sealed copies sit in a hidden folder owned by a hidden, switched-off account (`guard-vault`) that nobody signs in with. Only that account, SYSTEM and administrators are in its permissions: you, Explorer and every program running as you (AI agents too) get "access denied" even to list it. An administrator who takes the files gets scrambled bytes.
   - the key that opens them is locked by a key in this PC's TPM chip that only works with the PIN. The chip counts wrong PINs (32, then one more try every 2 hours). A second copy is locked with the recovery code.
 - While a file is unlocked, the background guard seals every change within 5 seconds. It locks the file again (last change sealed, real file wiped, placeholder back) 15 minutes after it was opened once no program has it open, and anything still unlocked at the next sign-in.
-- A new file saved or copied into a protected folder is sealed by itself within seconds. Temp files (`~$*`, `*.tmp`, downloads in progress) and skip patterns are left alone.
+- `init` while it is on seals the folder right then (no PIN needed), with a `sealing` line, and says `Folder is Protected Successfully.` only when every file is sealed. A file it can't seal yet (open in a program) is named in yellow under `not sealed yet`, and the last line is red: `Protected from deleting, but NOT everything is sealed`. The background guard tries again every 5 minutes. Restoring folders from a `_guard.json` works the same way.
+- A new file saved or copied into a protected folder is sealed by itself within seconds. Until then (and while a program still has it open) it can be read. Temp files (`~$*`, `*.tmp`, downloads in progress) and skip patterns are left alone.
 - While it is on, `delete`, `move`, `edit`, `resume`, `remove` and `skip` say to turn it off first (they would act on placeholders). `uninstall` refuses: without guard the files would stay sealed for good.
 - `security vault` says whether it is on and how many files are unlocked. `security vault pin` changes the PIN. At the PIN question, `recovery` uses the recovery code instead: a new PC, Windows reinstalled, the chip cleared, or the PIN forgotten.
 - `security vault off` (PIN) brings every file back as a normal file, still protected from deleting as before. A file that can't come back stays sealed and is named in red.

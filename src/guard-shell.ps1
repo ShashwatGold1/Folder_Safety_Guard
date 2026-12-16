@@ -5,13 +5,14 @@
 . "$PSScriptRoot\guard-config.ps1"
 . "$PSScriptRoot\guard-check.ps1"
 . "$PSScriptRoot\guard-vault.ps1"
+. "$PSScriptRoot\guard-app.ps1"
 
 $script:Cfg  = $null
 $script:User = $null
 $script:Editing = @{}   # path -> $true while a folder is in 'edit' (unlocked) state
 
 # ---- input / output -------------------------------------------------------
-$script:GuardCommands = @('list','delete','move','edit','resume','init','remove','skip','folders','use','cls','help','update','uninstall','exit')
+$script:GuardCommands = @('list','delete','move','edit','resume','init','unprotect','skip','folders','use','cls','help','update','uninstall','exit')
 $script:History = New-Object System.Collections.Generic.List[string]
 
 function Get-PathCompletions([string]$typed, [switch]$Dirs) {
@@ -51,7 +52,7 @@ function Get-GuardCompletions([string]$line, [switch]$Paths) {
         }
         'use'    { $words = @(1..([Math]::Max(1, @($script:Cfg.folders).Count)) | ForEach-Object { "$_" }) }
         'skip'   { $words = @('all', 'remove') }
-        { $_ -in 'resume','remove' } { $words = @('all') }
+        { $_ -in 'resume','unprotect','remove' } { $words = @('all') }
         { $_ -in 'list' } { $words = @('all') }
         { $_ -in 'delete','move','edit' } {
             $words = @('all'); if ($cmd -eq 'move') { $words += 'folder' }
@@ -707,42 +708,45 @@ function Show-Table {
     $g = @"
 -------------------- Guard ---------------------
 
-folders                   show all protected folders
-use <n>                   switch to folder n
 init                      protect the folder the terminal is in
-init <path>               protect the folder at path
-update                    install the newest guard
+init <path>               protect the folder at <path>
+folders                   show all protected folders
+use <n>                   switch to folder <n>
 check                     check this PC's safety settings
-security vault on         seal every protected folder (PIN)
-security vault off        bring every file back (PIN)
-cls                       clear screen
-help <command>            explain a command
-help all                  explain every command
-uninstall                 remove guard
-exit                      close guard
+security vault on         encrypt all folders (PIN)
+security vault off        decrypt all folders (PIN)
+help <command>            explain <command>
+help all                  explain all commands
+cls                       clear the screen
+update                    install the newest guard
+uninstall                 uninstall guard
+exit                      exit guard
 
 ------------ All protected folders -------------
 
-edit all                  unlock every folder
-resume all                lock every folder
-remove all                stop protecting every folder
-skip all <pattern>        add files that are never locked, in every folder
+edit all                  unlock all folders
+resume all                lock all folders again
+skip all <pattern>        never lock <pattern> files, in all folders
+unprotect all             unprotect all folders
 
----------------- Current folder ----------------
+------------------ This folder -----------------
 
-list                      show files and folders
-delete <name>             delete files or folders
-delete all                delete everything in the folder
-move <name>               copy or cut files or folders
-move all                  copy or cut everything in the folder
-move folder               move the protected folder somewhere else
-edit                      unlock the folder
+Note: These commands apply to the selected folder.
+      Tip: type folders, then use <n>
+
+list                      show everything in this folder
+edit                      unlock this folder
 edit <name>               unlock only these files or folders
-resume                    lock the folder
-remove                    stop protecting the folder
-skip                      show files that are never locked
-skip <pattern>            add files that are never locked
-skip remove <pattern>     take a pattern out
+resume                    lock this folder again
+delete <name>             delete these files or folders
+delete all                delete everything in this folder
+move <name>               copy or cut these files or folders
+move all                  copy or cut everything in this folder
+move folder               move this folder somewhere else
+skip                      show never-locked files
+skip <pattern>            never lock <pattern> files
+skip remove <pattern>     lock <pattern> files again
+unprotect                 unprotect this folder
 "@
     Say $g 'Gray'
     Say ""; Say ""
@@ -1101,6 +1105,8 @@ function Cmd-Init($arg) {
     if ($others -eq 1) { $mem += "  ·  updated in 1 other folder" } elseif ($others -gt 1) { $mem += ("  ·  updated in {0} other folders" -f $others) }
     Ok "memory" $mem
     if ((Get-WatchState).Running) { Wait-WatchSync; Ok "guard" "told about the new folder" }
+    $unsealed = Show-SecureFolders @($entry)   # Security Vault on: sealed now, before "Protected"
+    try { Update-GuardAppDenies $script:Cfg } catch { }   # an app-only folder's program: no deleting here either
 
     # not locked yet: files still being saved, open in a program
     $later = @()
@@ -1115,7 +1121,8 @@ function Cmd-Init($arg) {
     if ($bad) {
         Say ""; Say ("  Folder is NOT fully protected: {0} problem(s) above." -f $bad) 'Red'
         Say "  what is locked stays locked. fix the cause, then type  resume  to try again" 'Red'
-    } else { Say ""; Say "  Folder is Protected Successfully." 'Green' }
+    } elseif ($unsealed) { Say ""; Show-SecureLeft $unsealed }
+    else { Say ""; Say "  Folder is Protected Successfully." 'Green' }
     Say ("  path        {0}" -f $path)
     $lk = "  locked      {0} of {1} files" -f $r.Locked, ($files.Count - $r.Skipped)
     if ($hadOthers -gt 0) { $lk += "  ·  switched to this folder" }
@@ -1125,7 +1132,7 @@ function Cmd-Init($arg) {
 function Cmd-Remove($arg) {
     $targets = @()
     if ($arg -eq 'all') { $targets = @($script:Cfg.folders) } else { $c = Cur; if ($c) { $targets = @($c) } }
-    if ($targets.Count -eq 0) { Say "  no folder to remove"; return }
+    if ($targets.Count -eq 0) { Say "  no folder to unprotect"; return }
     if ($arg -eq 'all') {
         Say ""; Say ("  This stops protecting {0} folders. Nothing is deleted." -f $targets.Count)
         $a = Read-Line "  type YES to continue, anything else to cancel > "
@@ -1150,6 +1157,7 @@ function Cmd-Remove($arg) {
         if (-not (Test-Path -LiteralPath $f.path)) { Ok "forgot" ("{0}  (not found)" -f $f.path); continue }
         $n = @(Get-GuardFiles -Folder $f.path).Count
         $jp = Join-Path $f.path '_guard.json'
+        Remove-GuardAppFor $f   # app-only: the hidden account and the shortcut go; the reset below gives it back
         Invoke-WithDots '  unlocking' {
             Unlock-GuardTree -Folder $f.path -User $script:User -KeepAbove:(Test-AboveShared $f) | Out-Null
             Unlock-GuardFile -Path $jp -User $script:User | Out-Null
@@ -1163,7 +1171,7 @@ function Cmd-Remove($arg) {
         if ($others -eq 1) { $m += "  ·  updated in 1 other folder" } elseif ($others -gt 1) { $m += ("  ·  updated in {0} other folders" -f $others) }
         Ok "memory" $m
     }
-    Ok "removed" "from guard"
+    Ok "status" "unprotected"
     if ($script:Cfg.folders.Count -gt 0 -and $targets -contains $wasCur) {
         Say ("  switched  to {0} of {1}" -f ($script:Cfg.current + 1), $script:Cfg.folders.Count)
     }
@@ -1216,7 +1224,7 @@ function Cmd-Folders {
     for ($i = 0; $i -lt $script:Cfg.folders.Count; $i++) {
         $f = $script:Cfg.folders[$i]; $star = ' '; if ($i -eq $script:Cfg.current) { $star = '*' }
         if (Test-Path -LiteralPath $f.path) {
-            $st = 'LOCKED'; if ($f.editing) { $st = 'UNLOCKED' }
+            $st = 'LOCKED'; if ($f.editing) { $st = 'UNLOCKED' }; if ($f.app) { $st += ('  ·  only ' + [IO.Path]::GetFileName($f.app.exe)) }
             $fc = "{0} files" -f @(Get-GuardFiles -Folder $f.path).Count
             Say (" {0} {1}  {2,-15} {3,-40} {4,-10} {5}" -f $star, ($i+1), $f.name, $f.path, $fc, $st)
         } else {
@@ -1295,11 +1303,14 @@ function Invoke-GuardRestore {
     if ($missing) { $m += ("  ·  {0} missing kept in the list" -f $missing) }
     Ok "memory" $m
     if (@($Memory.folders | Where-Object { $_.skip -and @($_.skip).Count }).Count) { Say "  skip lists from the memory were not taken over: add them again with  skip <pattern>" 'DarkGray' }
+    $unsealed = Show-SecureFolders $found   # Security Vault on: sealed now, before "Protected"
+    try { Update-GuardAppDenies $script:Cfg } catch { }
     if ($bad) {
         Say ""; Say ("  {0} Folder(s) NOT fully protected: {1} problem(s) above." -f $found.Count, $bad) 'Red'
         Say "  what is locked stays locked. fix the cause, then type  resume all  to try again" 'Red'
         return $true
     }
+    if ($unsealed) { Say ""; Show-SecureLeft $unsealed; return $true }
     Say ""; if ($found.Count -eq 1) { Say "  Folder is Protected Successfully." 'Green' } else { Say ("  {0} Folders are Protected Successfully." -f $found.Count) 'Green' }
     return $true
 }
@@ -1310,36 +1321,41 @@ function Invoke-GuardRestore {
 $script:TableHeads = @{
     'guard'   = '-------------------- Guard ---------------------'
     'all'     = '------------ All protected folders -------------'
-    'current' = '---------------- Current folder ----------------'
+    'current' = '------------------ This folder -----------------'
 }
 $script:TableRows = @(
-    @('guard', 'folders', 'folders', 'show all protected folders'),
-    @('guard', 'use', 'use <n>', 'switch to folder n'),
     @('guard', 'init', 'init', 'protect the folder the terminal is in'),
-    @('guard', 'init', 'init <path>', 'protect the folder at path'),
+    @('guard', 'init', 'init <path>', 'protect the folder at <path>'),
+    @('guard', 'folders', 'folders', 'show all protected folders'),
+    @('guard', 'use', 'use <n>', 'switch to folder <n>'),
+    @('guard', 'check', 'check', "check this PC's safety settings"),
+    @('guard', 'security', 'security vault on', 'encrypt all folders (PIN)'),
+    @('guard', 'security', 'security vault off', 'decrypt all folders (PIN)'),
+    @('guard', 'help', 'help <command>', 'explain <command>'),
+    @('guard', 'all', 'help all', 'explain all commands'),
+    @('guard', 'cls', 'cls', 'clear the screen'),
     @('guard', 'update', 'update', 'install the newest guard'),
-    @('guard', 'cls', 'cls', 'clear screen'),
-    @('guard', 'help', 'help <command>', 'explain a command'),
-    @('guard', 'all', 'help all', 'explain every command'),
-    @('guard', 'uninstall', 'uninstall', 'remove guard'),
-    @('guard', 'exit', 'exit', 'close guard'),
-    @('all', 'edit', 'edit all', 'unlock every folder'),
-    @('all', 'resume', 'resume all', 'lock every folder'),
-    @('all', 'remove', 'remove all', 'stop protecting every folder'),
-    @('all', 'skip', 'skip all <pattern>', 'add files that are never locked, in every folder'),
-    @('current', 'list', 'list', 'show files and folders'),
-    @('current', 'delete', 'delete <name>', 'delete files or folders'),
-    @('current', 'delete', 'delete all', 'delete everything in the folder'),
-    @('current', 'move', 'move <name>', 'copy or cut files or folders'),
-    @('current', 'move', 'move all', 'copy or cut everything in the folder'),
-    @('current', 'move', 'move folder', 'move the protected folder somewhere else'),
-    @('current', 'edit', 'edit', 'unlock the folder'),
+    @('guard', 'uninstall', 'uninstall', 'uninstall guard'),
+    @('guard', 'exit', 'exit', 'exit guard'),
+    @('all', 'edit', 'edit all', 'unlock all folders'),
+    @('all', 'resume', 'resume all', 'lock all folders again'),
+    @('all', 'skip', 'skip all <pattern>', 'never lock <pattern> files, in all folders'),
+    @('all', 'unprotect', 'unprotect all', 'unprotect all folders'),
+    @('current', 'list', 'list', 'show everything in this folder'),
+    @('current', 'edit', 'edit', 'unlock this folder'),
     @('current', 'edit', 'edit <name>', 'unlock only these files or folders'),
-    @('current', 'resume', 'resume', 'lock the folder'),
-    @('current', 'remove', 'remove', 'stop protecting the folder'),
-    @('current', 'skip', 'skip', 'show files that are never locked'),
-    @('current', 'skip', 'skip <pattern>', 'add files that are never locked'),
-    @('current', 'skip', 'skip remove <pattern>', 'take a pattern out')
+    @('current', 'resume', 'resume', 'lock this folder again'),
+    @('current', 'delete', 'delete <name>', 'delete these files or folders'),
+    @('current', 'delete', 'delete all', 'delete everything in this folder'),
+    @('current', 'move', 'move <name>', 'copy or cut these files or folders'),
+    @('current', 'move', 'move all', 'copy or cut everything in this folder'),
+    @('current', 'move', 'move folder', 'move this folder somewhere else'),
+    @('current', 'skip', 'skip', 'show never-locked files'),
+    @('current', 'skip', 'skip <pattern>', 'never lock <pattern> files'),
+    @('current', 'skip', 'skip remove <pattern>', 'lock <pattern> files again'),
+    @('current', 'app', 'app <program.exe>', 'only <program.exe> can open this folder'),
+    @('current', 'app', 'app off', 'give this folder back to you'),
+    @('current', 'unprotect', 'unprotect', 'unprotect this folder')
 )
 
 $script:HelpShort = [ordered]@{
@@ -1358,8 +1374,9 @@ $script:HelpShort = [ordered]@{
     'move'='copy or cut files or folders · asks where to, then cut or copy · move folder = move the protected folder itself'
     'edit'='unlock the folder · save, rename, delete work · locks again at next logon or with resume · edit <name> = only those files or folders · edit all = every folder'
     'resume'='lock the folder again now · also happens by itself at every logon · resume all = every folder'
-    'remove'='stop protecting the folder · files stay on the disk · remove all = every folder, type YES'
+    'unprotect'='stop protecting the folder · files stay on the disk · unprotect all = every folder, type YES'
     'skip'='show, add (skip *.bak) or take out (skip remove *.bak) files that are never locked · skip all <pattern> = every folder'
+    'app'='app <program.exe> = only that program, opened from its shortcut, can open the folder · app off = yours again · app open = open it now'
 }
 $script:HelpLong = @{
     'edit'=@'
@@ -1402,11 +1419,27 @@ is a normal item you own; with copy, the original stays protected here.
 move folder  moves the protected folder itself to a new path and keeps it
 protected there.
 '@
-    'remove'=@'
+    'unprotect'=@'
 Stops protecting the current folder, after one yes / no question. The lock
 comes off, you become the owner again, normal permissions come back, and its
-_guard.json is deleted. Files are not touched. remove all does every folder
-and needs  YES.
+_guard.json is deleted. Files are not touched. unprotect all does every folder
+and needs  YES. (remove still works, the old name.)
+'@
+    'app'=@'
+app <program.exe>  makes the current folder app-only. guard makes a hidden account
+for it (one per folder, nobody signs in with it) and only that account can open the
+folder: you, Explorer and every program you run, AI agents too, get "access denied".
+A shortcut on your Desktop and in Start opens the program: Windows asks Yes, then
+guard starts it as the hidden account, so it reads and saves in the folder normally.
+The program may also use your Desktop, Documents, Downloads, Pictures, Music and
+Videos, like you; guard's delete lock covers it in every protected folder too.
+Security Vault on: the folder stays sealed. The shortcut asks Yes, then your PIN; the
+files open in a working copy in the hidden account's own Documents, every save goes
+into the vault (guard does it), and when the program closes it is all sealed again.
+Right-click Unlock does not work on this folder: only the program opens it.
+Whatever that program starts (plugins, its file dialog) can read the folder too, and
+so can an administrator. A program that runs only one copy must be closed first.
+app  shows it  ·  app open  opens it now  ·  app off  gives the folder back to you.
 '@
     'skip'=@'
 Files matching a skip pattern are never locked and can always be deleted.
@@ -1436,7 +1469,8 @@ included, can read a sealed file without the PIN. To use one: right-click it,
 Unlock with guard, Yes, PIN. Only that file (or folder) is real again; every change
 is sealed within 5 seconds, and it locks again by itself 15 minutes after you
 opened it, once no program uses it, and at every sign-in. New files in a protected
-folder are sealed by themselves. security vault off  (PIN) brings every file back,
+folder are sealed by themselves; init seals a new folder before it says Protected.
+security vault off  (PIN) brings every file back,
 still protected from deleting. At the PIN question,  recovery  uses the code.
 '@
     'uninstall'=@'
@@ -1451,42 +1485,47 @@ function Show-HelpTable {
 
   -------------------- Guard ---------------------
 
-  folders                 list protected folders with their numbers · * marks the current one
-  use <n>                 make folder number n the current one · numbers come from folders
   init                    protect the folder the terminal is in · no question asked · locks folder, folder above, every file
-  init <path>             same, for the folder at path
-  update                  install the newest guard from GitHub · protected folders untouched
+  init <path>             protect the folder at <path> · same as init
+  folders                 show all protected folders · numbered · * marks the selected one
+  use <n>                 switch to folder <n> · n comes from folders
   check                   check this PC's safety settings · check fix · check account
-  security vault on       seal every protected folder: nobody reads a file without your PIN · right-click, Unlock with guard
-  security vault off      bring every file back (PIN) · still protected from deleting
-  cls                 clear the screen and show the command table and every folder's status again
-  help <command>          longer explanation of one command
-  help all                longer explanation of every command
-  uninstall               remove guard from this PC · unlocks everything, removes the background guard · files stay on the disk
-  exit                    close the guard window · protection keeps running in the background
+  security vault on       encrypt all folders (PIN) · nobody reads a file without your PIN · right-click, Unlock with guard
+  security vault off      decrypt all folders (PIN) · still protected from deleting
+  help <command>          explain <command>
+  help all                explain all commands
+  cls                     clear the screen · shows this table and every folder's status again
+  update                  install the newest guard from GitHub · protected folders untouched
+  uninstall               uninstall guard from this PC · unlocks everything, removes the background guard · files stay on the disk
+  exit                    exit guard · protection keeps running in the background
 
   ------------ All protected folders -------------
 
-  edit all                unlock every protected folder · locks again at next logon or with resume all
-  resume all              lock every protected folder now
-  remove all              stop protecting every folder · type YES · files stay on the disk
-  skip all <pattern>      add a never-locked pattern to every protected folder
+  edit all                unlock all folders · locks again at next logon or with resume all
+  resume all              lock all folders again now
+  skip all <pattern>      never lock <pattern> files, in all folders
+  unprotect all           unprotect all folders · type YES · files stay on the disk
 
-  ---------------- Current folder ----------------
+  ------------------ This folder -----------------
 
-  list                    show files and folders in the current folder, newest first, with date and size
-  delete <name>           delete files or folders · matches by part of the name · picker if many · always asks first
-  delete all              delete everything in the folder · type YES
-  move <name>             copy or cut files or folders · same picking as delete · asks where to, then cut or copy
-  move all                copy or cut everything in the folder · type YES
-  move folder             move the protected folder itself to a new path · stays protected there
-  edit                    unlock the folder and open it in Explorer · save, rename, delete work · locks again at next logon or with resume
-  edit <name>             unlock only those files or subfolders · same picking as delete · the rest stays locked
-  resume                  lock the folder again now · also happens by itself at every logon
-  remove                  stop protecting the folder · files stay on the disk, just not protected
-  skip                    show files that are never locked and can always be deleted (temp files)
-  skip <pattern>          add a pattern, e.g. skip *.bak
-  skip remove <pattern>   take a pattern out · built-in ones can't be removed
+  Note: These commands apply to the selected folder.
+        Tip: type folders, then use <n>
+
+  list                    show everything in this folder · newest first, with date and size
+  edit                    unlock this folder · opens it in Explorer · locks again at next logon or with resume
+  edit <name>             unlock only these files or folders · same picking as delete · the rest stays locked
+  resume                  lock this folder again now · also happens by itself at every logon
+  delete <name>           delete these files or folders · matches by part of the name · picker if many · always asks first
+  delete all              delete everything in this folder · type YES
+  move <name>             copy or cut these files or folders · same picking as delete · asks where to
+  move all                copy or cut everything in this folder · type YES
+  move folder             move this folder somewhere else · stays protected there
+  skip                    show never-locked files · they can always be deleted (temp files)
+  skip <pattern>          never lock <pattern> files · e.g. skip *.bak
+  skip remove <pattern>   lock <pattern> files again · built-in ones can't be removed
+  app <program.exe>       only <program.exe> can open this folder · from its shortcut · you and AI agents: access denied
+  app off                 give this folder back to you · the hidden account and the shortcut are removed
+  unprotect               unprotect this folder · files stay on the disk, just not protected
 
 "@
     Say $t
@@ -1504,6 +1543,7 @@ function Show-Help([string]$what) {
         Say ""; return
     }
     $k = ($what -split '\s+')[0]
+    if ($k -eq 'remove') { $k = 'unprotect' }   # the old name
     if (-not $script:HelpShort.Contains($k)) {
         $s = Get-Suggestion $k; $tail = ''; if ($s) { $tail = "  ·  did you mean  $s ?" }
         Say ("  no command `"{0}`"{1}" -f $k, $tail) 'Red'; return
@@ -1615,6 +1655,7 @@ function Cmd-Uninstall {
     foreach ($f in $folders) {
         if (-not (Test-Path -LiteralPath $f.path)) { Ok "skipped" ("{0}  (not found)" -f $f.path); continue }
         $c = @(Get-GuardFiles -Folder $f.path).Count
+        Remove-GuardAppFor $f
         Invoke-WithDots ("  unlocking {0}" -f $f.name) {
             Unlock-GuardTree -Folder $f.path -User $script:User | Out-Null
             Unlock-GuardFile -Path (Join-Path $f.path '_guard.json') -User $script:User | Out-Null
@@ -1676,7 +1717,7 @@ function Show-NextLines($w) {
             $pre = ''; if (-not $isCur) { $pre = "type  use $($i+1)  then  " }
             $st = $null; if ($script:FolderStates) { $st = $script:FolderStates[$f.path] }
             if (-not $st) { $st = Get-FolderState $f }
-            if (-not $st.Exists) { $next = "${pre}remove  to forget it  /  init <new path>"; break }
+            if (-not $st.Exists) { $next = "${pre}unprotect  to forget it  /  init <new path>"; break }
             if ($st.Editing -or $st.EditItems.Count) { $next = "${pre}resume  when done"; break }
             if (-not $w.Running) {
                 if ($st.Missing -gt 0) { $next = ("{0}resume   (locks the {1} files and restarts the background guard)" -f $pre, $st.Missing) }
@@ -1697,8 +1738,14 @@ function Invoke-GuardCommand([string]$raw) {
     $cmd = $sp[0].ToLower(); $arg = ''; if ($sp.Count -gt 1) { $arg = $sp[1] }
     # while the Security Vault is on, the files in protected folders are sealed placeholders:
     # these would work on the placeholders, not on your files
-    if (@('delete', 'move', 'edit', 'resume', 'remove', 'skip') -contains $cmd -and (Test-SecurityOn)) {
+    if ($cmd -eq 'remove') { $cmd = 'unprotect' }   # the old name still works
+    if (@('delete', 'move', 'edit', 'resume', 'unprotect', 'skip') -contains $cmd -and (Test-SecurityOn)) {
         Say "  the Security Vault is on. type  security vault off  first, then  $cmd" 'Yellow'
+        return $true
+    }
+    # an app-only folder's shortcut points at its path: moving it would break that
+    if ($cmd -eq 'move' -and $arg.Trim() -eq 'folder' -and (Cur) -and (Cur).app) {
+        Say "  this folder is app-only. type  app off  first, then  move folder" 'Yellow'
         return $true
     }
     switch ($cmd) {
@@ -1708,8 +1755,9 @@ function Invoke-GuardCommand([string]$raw) {
         'edit'    { Cmd-Edit $arg }
         'resume'  { Cmd-Resume $arg }
         'init'    { Cmd-Init $arg }
-        'remove'  { Cmd-Remove $arg }
+        'unprotect' { Cmd-Remove $arg }
         'skip'    { Cmd-Skip $arg }
+        'app'     { Cmd-App $arg }
         'folders' { Cmd-Folders }
         'use'     { Cmd-Use $arg }
         'cls'       { Clear-Host; Show-Table; $script:ShowAll = $true }
