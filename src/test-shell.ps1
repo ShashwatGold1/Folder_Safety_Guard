@@ -92,6 +92,15 @@ Check "Tab: a folder path question"  (((Tab "$root\do" -Paths) -join '|') -eq "$
 Check "Tab: delete <file name>"      ((Tab 'delete gum') -contains 'delete gumroad-settings.png')
 Check "Tab: move folder"             ((Tab 'move fo') -contains 'move folder')
 Check "Tab: nothing to complete"     (@(Tab 'zzz').Count -eq 0)
+Check "Tab: s = security, skip"      ((((Tab 's') | Sort-Object) -join '|') -eq 'security|skip')
+Check "Tab: security vault on/off/pin" ((((Tab 'security vault ') | Sort-Object) -join '|') -eq 'security vault off|security vault on|security vault pin')
+Check "Tab: security v -> vault"     (((Tab 'security v') -join '|') -eq 'security vault')
+Check "Tab: check, app and their words" ((Tab 'ch') -contains 'check' -and (Tab 'a') -contains 'app' -and (Tab 'check ') -contains 'check fix' -and (Tab 'app o') -contains 'app open')
+# every command on the start screen is known to Tab (a new row = Tab knows it, nothing else to change)
+$scr = (Get-Command Show-Table).Definition
+$first = @([regex]::Matches($scr, '(?m)^([a-z]+)\s') | ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -ne 'Note' -and $_ -ne 'Tip' } | Select-Object -Unique)
+$miss = @($first | Where-Object { (Tab $_) -notcontains $_ -and -not ((Tab $_) | Where-Object { $_ -like "$_*" }) })
+Check "Tab: every command on the start screen completes" ($first.Count -ge 15 -and $miss.Count -eq 0)
 Check "Tab: several = filled in as far as they agree" (((Get-CommonStart @('resume','remove')) -eq 're') -and ((Get-CommonStart @('edit','exit')) -eq 'e') -and ((Get-CommonStart @('Docs','docs-old')) -eq 'Docs'))
 
 Write-Host "`n== look ==" -ForegroundColor Cyan

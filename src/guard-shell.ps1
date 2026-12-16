@@ -12,7 +12,6 @@ $script:User = $null
 $script:Editing = @{}   # path -> $true while a folder is in 'edit' (unlocked) state
 
 # ---- input / output -------------------------------------------------------
-$script:GuardCommands = @('list','delete','move','edit','resume','init','unprotect','skip','folders','use','cls','help','update','uninstall','exit')
 $script:History = New-Object System.Collections.Generic.List[string]
 
 function Get-PathCompletions([string]$typed, [switch]$Dirs) {
@@ -35,12 +34,18 @@ function Get-GuardCompletions([string]$line, [switch]$Paths) {
     $lead = $line.Length - $line.TrimStart().Length
     $t = $line.TrimStart()
     if ($t -notmatch '\s') {   # still typing the command
-        return @{ Base = $line.Substring(0, $lead); Items = @($script:GuardCommands | Where-Object { $_.StartsWith($t, [StringComparison]::OrdinalIgnoreCase) }) }
+        return @{ Base = $line.Substring(0, $lead); Items = @(Get-GuardCommandWords | Where-Object { $_.StartsWith($t, [StringComparison]::OrdinalIgnoreCase) }) }
     }
     $m = [regex]::Match($t, '^(\S+\s+)(.*)$')
     $cmd = $m.Groups[1].Value.Trim().ToLower(); $arg = $m.Groups[2].Value
     $base = $line.Substring(0, $lead) + $m.Groups[1].Value
-    $words = @()
+    # the next word of a longer command (security vault on): from the same table the screen shows
+    $mw = [regex]::Match($t, '^(.*\s)(\S*)$'); $done = @($mw.Groups[1].Value.Trim() -split '\s+'); $part = $mw.Groups[2].Value
+    $next = @(Get-GuardPhrases | Where-Object { $_.Count -gt $done.Count -and (($_[0..($done.Count - 1)] -join ' ') -ieq ($done -join ' ')) } | ForEach-Object { $_[$done.Count] } | Select-Object -Unique)
+    if ($done.Count -gt 1 -and $cmd -notin 'init', 'help') {
+        return @{ Base = $line.Substring(0, $lead) + $mw.Groups[1].Value; Items = @($next | Where-Object { $_.StartsWith($part, [StringComparison]::OrdinalIgnoreCase) }) }
+    }
+    $words = @($next)
     switch ($cmd) {
         'init'   { return @{ Base = $base; Items = @(Get-PathCompletions $arg -Dirs) } }
         'help'   {
@@ -51,11 +56,7 @@ function Get-GuardCompletions([string]$line, [switch]$Paths) {
                       Groups = @($rows | ForEach-Object { $_[0] }) }
         }
         'use'    { $words = @(1..([Math]::Max(1, @($script:Cfg.folders).Count)) | ForEach-Object { "$_" }) }
-        'skip'   { $words = @('all', 'remove') }
-        { $_ -in 'resume','unprotect','remove' } { $words = @('all') }
-        { $_ -in 'list' } { $words = @('all') }
         { $_ -in 'delete','move','edit' } {
-            $words = @('all'); if ($cmd -eq 'move') { $words += 'folder' }
             $f = $null; if ($script:Cfg -and @($script:Cfg.folders).Count) { $f = Cur }
             if ($f -and (Test-Path -LiteralPath $f.path)) {
                 $words += @(Get-GuardItems $f.path | Select-Object -First 5000 | ForEach-Object { $_.Name } | Sort-Object -Unique)
@@ -64,6 +65,14 @@ function Get-GuardCompletions([string]$line, [switch]$Paths) {
     }
     return @{ Base = $base; Items = @($words | Where-Object { $_.StartsWith($arg, [StringComparison]::OrdinalIgnoreCase) }) }
 }
+
+function Get-GuardPhrases {
+    # every command as its fixed words (up to the first <...>): the start table's rows, plus the
+    # few commands it doesn't show. A new row in the table = Tab knows it too.
+    $all = @($script:TableRows | ForEach-Object { $_[2] }) + @($script:TableHidden)
+    return @($all | ForEach-Object { ,@(($_ -split '\s+') | Where-Object { $_ } | ForEach-Object -Begin { $stop = $false } -Process { if ($_ -like '<*') { $stop = $true }; if (-not $stop) { $_ } }) } | Where-Object { $_.Count })
+}
+function Get-GuardCommandWords { return @(Get-GuardPhrases | ForEach-Object { $_[0] } | Sort-Object -Unique) }
 
 function Get-CommonStart([string[]]$Words) {
     # the longest start all words share, ignoring case ("edit","exit" -> "e")
@@ -1358,6 +1367,8 @@ $script:TableRows = @(
     @('current', 'app', 'app off', 'give this folder back to you'),
     @('current', 'unprotect', 'unprotect', 'unprotect this folder')
 )
+# commands that work but are not on the start screen: Tab still knows them
+$script:TableHidden = @('security vault pin', 'check fix', 'check account', 'app open', 'list all', 'resume all', 'unprotect all')
 
 $script:HelpShort = [ordered]@{
     'folders'='list protected folders with their numbers · * marks the current one'
