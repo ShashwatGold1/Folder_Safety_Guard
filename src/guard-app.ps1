@@ -124,8 +124,42 @@ function Set-GuardAppAccess([string]$Folder, [string]$User, [string]$AppSid) {
     $rs += Invoke-Icacls @($Folder, '/inheritance:d')
     $rs += Invoke-Icacls @($Folder, '/remove:g', $User, '/T', '/C')
     foreach ($sid in $script:GuardAppBroad) { $rs += Invoke-Icacls @($Folder, '/remove:g', "*$sid", '/T', '/C') }
+    # anyone else who may read (another program's sandbox accounts, a group added by hand...)
+    foreach ($sid in @(Get-GuardAppReaders $Folder $AppSid)) { $rs += Invoke-Icacls @($Folder, '/remove:g', "*$sid", '/T', '/C') }
     $rs += Invoke-Icacls @($Folder, '/grant', "*${AppSid}:(OI)(CI)M")
     return (@($rs | Where-Object { -not $_.Ok }).Count -eq 0)
+}
+function Get-GuardAppReaders([string]$Folder, [string]$AppSid) {
+    # every account or group with an Allow that can read, on the folder or anything in it,
+    # except SYSTEM, administrators, OWNER RIGHTS (the owner is SYSTEM) and the app account
+    $ok = @('S-1-5-18', 'S-1-5-32-544', 'S-1-3-4', $AppSid); $found = @{}
+    $items = @(Get-Item -LiteralPath $Folder -Force) + @(Get-ChildItem -LiteralPath $Folder -Recurse -Force -ErrorAction SilentlyContinue)
+    foreach ($it in $items) {
+        try {
+            foreach ($a in (Get-Acl -LiteralPath $it.FullName -ErrorAction Stop).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+                if ($a.AccessControlType -ne 'Allow' -or ([int64]$a.FileSystemRights -band 0x90000001) -eq 0) { continue }
+                $s = $a.IdentityReference.Value; if ($ok -notcontains $s) { $found[$s] = $true }
+            }
+        } catch { }
+    }
+    return @($found.Keys)
+}
+function Save-GuardAppAcls([string]$Folder) {
+    # who may do what, on the folder and everything in it: kept in memory, to put back exactly
+    $m = [ordered]@{}
+    $items = @(Get-Item -LiteralPath $Folder -Force) + @(Get-ChildItem -LiteralPath $Folder -Recurse -Force -ErrorAction SilentlyContinue)
+    foreach ($it in $items) { try { $m[$it.FullName] = $it.GetAccessControl('Access').GetSecurityDescriptorSddlForm('Access') } catch { } }
+    return $m
+}
+function Restore-GuardAppAcls($Saved) {
+    $ok = $true
+    foreach ($p in @($Saved.Keys)) {
+        try {
+            $it = Get-Item -LiteralPath $p -Force -ErrorAction Stop
+            $sec = $it.GetAccessControl('Access'); $sec.SetSecurityDescriptorSddlForm($Saved[$p], 'Access'); $it.SetAccessControl($sec)
+        } catch { $ok = $false }
+    }
+    return $ok
 }
 function Remove-GuardAppAccess([string]$Folder, [string]$User, [string]$AppSid) {
     # back to how init left it: you may read and write again
@@ -585,6 +619,12 @@ function Cmd-App([string]$Arg) {
     try { $exe = (Resolve-Path -LiteralPath $exe -ErrorAction Stop).ProviderPath } catch { Say "  not found: $exe" 'Red'; return }
     if (-not (Test-Path -LiteralPath $exe -PathType Leaf) -or [IO.Path]::GetExtension($exe) -ne '.exe') { Say "  give the program's .exe file, e.g.  app C:\Program Files\ABC\abc.exe" 'Red'; return }
     if ($exe.StartsWith($f.path.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { Say "  the program can't be inside the folder it opens" 'Red'; return }
+    if ([IO.Path]::GetFileName($exe) -match '(?i)(setup|install|unins)') {
+        Say ("  {0} looks like an installer, not the program itself." -f [IO.Path]::GetFileName($exe)) 'Yellow'
+        Say  "  install it first, then give the installed .exe, e.g.  app `"C:\Program Files\<name>\<name>.exe`"" 'Yellow'
+        Say  "  (right-click its Start menu entry > Open file location shows where it is)" 'DarkGray'
+        return
+    }
 
     Say ""; Say ("  {0}  ·  only {1} will open it" -f $f.name, [IO.Path]::GetFileName($exe))
     $acct = $null; $new = $false
@@ -607,15 +647,20 @@ function Cmd-App([string]$Arg) {
         }
         Ok "access" ("only {0}, on a working copy" -f [IO.Path]::GetFileName($exe)) "after your PIN; you, Explorer, AI agents: placeholders only"
     } else {
+        $before = Save-GuardAppAcls $f.path
+        $readers = @(Get-GuardAppReaders $f.path $sid | ForEach-Object { $s = $_; try { (New-Object Security.Principal.SecurityIdentifier($s)).Translate([Security.Principal.NTAccount]).Value } catch { $s } })
         $done = Invoke-WithDots '  closing the folder to everyone else' { Set-GuardAppAccess $f.path $script:User $sid }
         $open = @(Get-GuardAppOpenings $f.path $script:User $sid)
         if (-not $done -or $open.Count) {
-            Remove-GuardAppAccess $f.path $script:User $sid | Out-Null
+            if (-not (Restore-GuardAppAcls $before)) { Remove-GuardAppAccess $f.path $script:User $sid | Out-Null }
+            Invoke-Icacls @($f.path, '/remove:g', "*$sid", '/T', '/C') | Out-Null
             if ($new) { Remove-GuardAppAccount $acct }
             Say ("  FAIL  {0} item(s) stayed open to others, e.g. {1}. nothing was changed: the folder is yours as before." -f [Math]::Max(1, $open.Count), ($open | Select-Object -First 1)) 'Red'
             return
         }
         Ok "access" ("only {0}" -f $acct) "you, Explorer, AI agents: access denied"
+        $other = @($readers | Where-Object { $_ -notmatch '\\(Everyone|Authenticated Users|Users|INTERACTIVE|CREATOR OWNER)$' -and $_ -ine $script:User -and $_ -ne 'Everyone' })
+        if ($other.Count) { Say ("  also closed to  {0}" -f ($other -join ', ')) 'DarkGray' }
     }
     $uDirs = Get-GuardAppUserDirs $script:User
     if (Invoke-WithDots '  your folders for the program too' { Grant-GuardAppUserDirs $script:User $sid }) {

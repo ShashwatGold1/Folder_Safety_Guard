@@ -55,8 +55,27 @@ try {
     $o = Out-Of "init $Dir"; Check 'init: protected' ($o -cmatch 'Folder is Protected Successfully\.')
     Check 'app before: not app-only' ((Out-Of 'app') -match 'not app-only')
     Check 'app with a non-program: refused' ((Out-Of "app $Dir\secret.txt") -match "give the program's \.exe")
+    $inst = Join-Path $TestRoot 'Voice Support_1.6.0_x64-setup.exe'; Copy-Item $psExe $inst
+    Check 'app with an installer (x-setup.exe): refused, says to install it first' ((Out-Of "app `"$inst`"") -match 'looks like an installer')
+    # another program's sandbox accounts may read it (like Codex on .claude): app must close it to them too
+    New-LocalGroup -Name "gt-rd-$tag" -Description 'guard test: a sandbox readers group' | Out-Null
+    icacls $Dir /grant "gt-rd-${tag}:(OI)(CI)(RX)" | Out-Null
+    Check 'the readers group can read the folder (set up)' ((icacls $Dir | Out-String) -match "gt-rd-$tag")
+    # a setup that fails half way: everything back exactly as it was
+    # (the same entries in another order: Windows orders inherited ones as it likes, access is the same)
+    $sddl = { param($p) $s = (Get-Item -LiteralPath $p -Force).GetAccessControl('Access').GetSecurityDescriptorSddlForm('Access'); (($s -split '(?=\()') | Sort-Object) -join '' }
+    $was = @{}; foreach ($p in @($Dir, "$Dir\secret.txt", "$Dir\sub", "$Dir\moved-in.txt")) { $was[$p] = & $sddl $p }
+    $realOpen = ${function:Get-GuardAppOpenings}; $preAccts = @(Get-LocalUser 'guard-app-*' -EA SilentlyContinue | ForEach-Object { $_.Name })
+    function Get-GuardAppOpenings { return @('forced-for-the-test') }
+    $o = Out-Of "app $psExe"
+    Set-Item function:Get-GuardAppOpenings $realOpen
+    $same = $true; foreach ($p in $was.Keys) { if ((& $sddl $p) -ne $was[$p]) { $same = $false; Write-Host "      changed: $p`n        was $($was[$p])`n        now $(& $sddl $p)" -ForegroundColor DarkGray } }
+    Check 'a setup that fails: says nothing was changed' ($o -match 'nothing was changed')
+    Check 'a setup that fails: every permission exactly as before' $same
+    Check 'a setup that fails: no account left' (-not @(Get-LocalUser 'guard-app-*' -EA SilentlyContinue | Where-Object { $preAccts -notcontains $_.Name }).Count)
     $o = Out-Of "app $psExe"; Write-Host $o -ForegroundColor DarkGray
     Check 'Folder is App-only.' ($o -cmatch 'Folder is App-only')
+    Check 'another readers group: closed too, and said' ($o -match "also closed to.*gt-rd-$tag" -and -not ((icacls $Dir | Out-String) -match "gt-rd-$tag"))
     $cf = Cur; $acct = $cf.app.account; $accts += $acct
     $u = Get-LocalUser -Name $acct -EA SilentlyContinue
     Check 'a hidden account of its own' ($u -and $u.Enabled -and ((Get-ItemProperty $script:GuardAppHideKey -Name $acct -EA SilentlyContinue).$acct -eq 0))
@@ -222,6 +241,7 @@ finally {
     try { if (Test-SecurityOn) { Feed @($vpin); Out-Of 'security vault off' | Out-Null } } catch { }
     try { $vs = Read-VaultState; if ($vs) { $vs.vaults = @(); Save-VaultState $vs }; Remove-GuardVaultSystem | Out-Null } catch { }
     Remove-LocalUser -Name "gv-$tag" -EA SilentlyContinue
+    Remove-LocalGroup -Name "gt-rd-$tag" -EA SilentlyContinue
     if (Test-Path $TestRoot) { icacls $TestRoot /setowner $script:User /T /C *> $null; icacls $TestRoot /reset /T /C *> $null; Remove-Item $TestRoot -Recurse -Force -EA SilentlyContinue }
     Remove-Item $work -Recurse -Force -EA SilentlyContinue
 }
