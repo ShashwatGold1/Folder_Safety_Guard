@@ -1149,6 +1149,11 @@ function Cmd-Init($arg) {
     $lk = "  locked      {0} of {1} files" -f $r.Locked, ($files.Count - $r.Skipped)
     if ($hadOthers -gt 0) { $lk += "  ·  switched to this folder" }
     Say $lk
+    # Security Vault is on by default: never set up yet = turn it on now
+    if (-not $bad -and -not (Read-VaultState) -and (Test-GuardAutoVault)) {
+        Say ""; Say "  Security Vault is on by default." 'Cyan'
+        Cmd-SecurityOn
+    }
 }
 
 function Cmd-Remove($arg) {

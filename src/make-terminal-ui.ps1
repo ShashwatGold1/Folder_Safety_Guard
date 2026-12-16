@@ -20,6 +20,7 @@ function Test-VaultSoftChip { return $true }
 function New-VaultRecoveryCode { return '11111-22222-33333-44444-55555-66666' }
 function Set-SecureMenu([switch]$Off) { }
 function Read-Host { return '' }            # an unexpected question: answered with Enter, never waits
+$script:UiAutoVault = $false; function Test-GuardAutoVault { return $script:UiAutoVault }   # on by default: only the first init shows it
 function Clear-Host { }
 # update: never downloads or installs from here (it would install into this repo): "the newest"
 function Get-GuardRelease { return @{ Ok = $true; Offline = $false; Release = [pscustomobject]@{ name = 'guard'; version = $script:GuardVersion; commit = ('0' * 40) } } }
@@ -100,7 +101,10 @@ this terminal waits until you close guard.
 
     Add '## Guard'
     Add ''
-    Step "init $Photos"
+    # the first init turns the Security Vault on by default; here: just Enter = not now
+    $script:UiAutoVault = $true
+    Step "init $Photos" @('') 'The first folder: the Security Vault is on by default, so guard asks for a PIN right away (shown: just Enter = not now).'
+    $script:UiAutoVault = $false
     Step "init $Docs"
     Step "init $Photos" -Note 'Already protected:'
     Step "init $Demo\NotThere" -Note 'A folder that does not exist:'

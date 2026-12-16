@@ -357,6 +357,12 @@ function Open-VaultKeys($S, [string]$Secret, [switch]$Recovery) {
 # ---- sealing: a real file becomes a sealed copy + an empty placeholder (no PIN needed) ------
 # In a sealed folder every file is a placeholder: an empty file with the same name and date,
 # locked against delete and against writing. The real bytes are only in the vault.
+function Test-GuardAutoVault {
+    # on by default: the first  init  turns it on unless it was ever set up (then on/off is the user's).
+    # tests only with GUARD_AUTOVAULT, so other tests never meet a PIN question
+    if (Test-GuardTestMode) { return [bool](Get-GuardTestEnv 'GUARD_AUTOVAULT') }
+    return $true
+}
 function Test-SecurityOn { $s = Read-VaultState; return [bool]($s -and $s.on) }
 function Get-SecureVault($S, [string]$Path) {
     # the sealed folder $Path is in (or is), or $null
@@ -615,7 +621,9 @@ function New-VaultSetup {
     Say "  choose the guard PIN. unlocking a file asks for it."
     Say "  at least 8 characters; longer is safer (an administrator could reset the chip's count"
     Say "  of wrong tries and guess for a long time). nobody, guard included, can show it to you again."
-    $p1 = Read-VaultSecret '  new PIN'; $p2 = Read-VaultSecret '  new PIN again'
+    $p1 = Read-VaultSecret '  new PIN (just Enter = not now)'
+    if (-not $p1) { Say "  no PIN: Security Vault stays Off. type  security vault on  any time." 'Yellow'; return $null }
+    $p2 = Read-VaultSecret '  new PIN again'
     if ($p1 -ne $p2) { Say "  the two PINs differ. nothing was changed." 'Red'; return $null }
     if ($p1.Length -lt 8) { Say "  shorter than 8 characters. nothing was changed." 'Red'; return $null }
     $keyName = Get-GuardTestEnv 'GUARD_VAULT_KEYNAME'; if (-not $keyName) { $keyName = 'guard-vault-' + [guid]::NewGuid().ToString('N').Substring(0, 8) }

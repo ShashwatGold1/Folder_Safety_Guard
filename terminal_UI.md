@@ -92,6 +92,8 @@ guard 1.7
 ## Guard
 
 ### `init C:\Users\ojhas\guard-ui-demo\Photos`
+The first folder: the Security Vault is on by default, so guard asks for a PIN right away (shown: just Enter = not now).
+
 ```text
  guard> init C:\Users\ojhas\guard-ui-demo\Photos
 
@@ -107,6 +109,16 @@ guard 1.7
   Folder is Protected Successfully.
   path        C:\Users\ojhas\guard-ui-demo\Photos
   locked      4 of 4 files
+
+  Security Vault is on by default.
+
+  Security Vault: every file in your protected folders gets sealed. only your PIN opens one.
+
+  choose the guard PIN. unlocking a file asks for it.
+  at least 8 characters; longer is safer (an administrator could reset the chip's count
+  of wrong tries and guess for a long time). nobody, guard included, can show it to you again.
+  new PIN (just Enter = not now): ********
+  no PIN: Security Vault stays Off. type  security vault on  any time.
 ```
 
 ### `init C:\Users\ojhas\guard-ui-demo\Docs`
@@ -178,17 +190,17 @@ ________________________________________________________________________________
 
 path      C:\Users\ojhas\guard-ui-demo\Photos
 folder    Photos               1 of 2  ·  current
-files     4                    newest  day1.jpg  01:10 today
+files     4                    newest  day1.jpg  01:24 today
 lock      LOCKED               owner SYSTEM  ·  folder + folder above + 4 files
-guard     running              last full check 01:10
+guard     running              last full check 01:24
 
 --------------------------------------------------------------------------------
 
 path      C:\Users\ojhas\guard-ui-demo\Docs
 folder    Docs                 2 of 2
-files     2                    newest  tax-2026.xlsx  01:10 today
+files     2                    newest  tax-2026.xlsx  01:24 today
 lock      LOCKED               owner SYSTEM  ·  folder + folder above + 2 files
-guard     running              last full check 01:10
+guard     running              last full check 01:24
 
 ______________________________________________________________________________________
 
@@ -603,11 +615,11 @@ Cancelled here:
  guard> list
 
   4 files, 1 folder, newest first
-    1  trip\day1.jpg                2026-12-17 01:10       3 B
-    2  trip                         2026-12-17 01:10    folder
-    3  old.bak                      2026-12-17 01:10       3 B
-    4  family.png                   2026-12-17 01:10       3 B
-    5  beach.jpg                    2026-12-17 01:10       3 B
+    1  trip\day1.jpg                2026-12-17 01:24       3 B
+    2  trip                         2026-12-17 01:24    folder
+    3  old.bak                      2026-12-17 01:24       3 B
+    4  family.png                   2026-12-17 01:24       3 B
+    5  beach.jpg                    2026-12-17 01:24       3 B
 ```
 
 ### `list all`
@@ -615,15 +627,15 @@ Cancelled here:
  guard> list all
 
   Photos         C:\Users\ojhas\guard-ui-demo\Photos   4 files, 1 folder
-    1  trip\day1.jpg                2026-12-17 01:10       3 B
-    2  trip                         2026-12-17 01:10    folder
-    3  old.bak                      2026-12-17 01:10       3 B
-    4  family.png                   2026-12-17 01:10       3 B
-    5  beach.jpg                    2026-12-17 01:10       3 B
+    1  trip\day1.jpg                2026-12-17 01:24       3 B
+    2  trip                         2026-12-17 01:24    folder
+    3  old.bak                      2026-12-17 01:24       3 B
+    4  family.png                   2026-12-17 01:24       3 B
+    5  beach.jpg                    2026-12-17 01:24       3 B
 
   Docs           C:\Users\ojhas\guard-ui-demo\Docs   2 files
-    1  tax-2026.xlsx                2026-12-17 01:10       3 B
-    2  invoice.pdf                  2026-12-17 01:10       3 B
+    1  tax-2026.xlsx                2026-12-17 01:24       3 B
+    2  invoice.pdf                  2026-12-17 01:24       3 B
 ```
 
 ### `edit`
@@ -650,7 +662,7 @@ Cancelled here:
 ```text
  guard> edit beach
 
-  beach.jpg                    2026-12-17 01:10       3 B   C:\Users\ojhas\guard-ui-demo\Photos
+  beach.jpg                    2026-12-17 01:24       3 B   C:\Users\ojhas\guard-ui-demo\Photos
 
   unlocked  beach.jpg                                                          ok
   only these: edit, rename, delete freely. the folder and everything else stay locked.
@@ -702,7 +714,7 @@ Nothing matches:
 ```text
  guard> delete family
 
-  family.png                   2026-12-17 01:10       3 B   C:\Users\ojhas\guard-ui-demo\Photos
+  family.png                   2026-12-17 01:24       3 B   C:\Users\ojhas\guard-ui-demo\Photos
 
   Delete this file?
   > 1  yes
@@ -729,7 +741,7 @@ Cancelled here:
 ```text
  guard> move beach
 
-  beach.jpg                    2026-12-17 01:10       3 B   C:\Users\ojhas\guard-ui-demo\Photos
+  beach.jpg                    2026-12-17 01:24       3 B   C:\Users\ojhas\guard-ui-demo\Photos
 
   Where to?
   type a folder path then Enter > C:\Users\ojhas\guard-ui-demo\Backup
@@ -785,8 +797,8 @@ Only this program may open the folder (here: PowerShell):
  guard> app C:\WINDOWS\system32\WindowsPowerShell\v1.0\powershell.exe
 
   Photos  ·  only powershell.exe will open it
-  account   guard-app-a5bd74          hidden, nobody signs in with it          ok
-  access    only guard-app-a5bd74     you, Explorer, AI agents: access denied  ok
+  account   guard-app-ef599d          hidden, nobody signs in with it          ok
+  access    only guard-app-ef599d     you, Explorer, AI agents: access denied  ok
   your folders Desktop, Documents, Downloads, Pictures, Music, Videos the program may use them, like you ok
   shortcut  Windows PowerShell 5.1 - Photos (guard) <guard data>\links ok
 
@@ -799,7 +811,7 @@ Only this program may open the folder (here: PowerShell):
  guard> app
 
   Photos is app-only:  only C:\WINDOWS\system32\WindowsPowerShell\v1.0\powershell.exe can open it, started from its shortcut
-  account     guard-app-a5bd74  (hidden, nobody signs in with it)
+  account     guard-app-ef599d  (hidden, nobody signs in with it)
   app open  opens it now  ·  app off  gives the folder back to you
 ```
 
@@ -847,7 +859,7 @@ Cancelled here:
   choose the guard PIN. unlocking a file asks for it.
   at least 8 characters; longer is safer (an administrator could reset the chip's count
   of wrong tries and guess for a long time). nobody, guard included, can show it to you again.
-  new PIN: ********
+  new PIN (just Enter = not now): ********
   new PIN again: ********
 
   recovery code. write it on paper now and keep it away from this PC:
@@ -868,17 +880,17 @@ ________________________________________________________________________________
 
 path      C:\Users\ojhas\guard-ui-demo\Photos
 folder    Photos               1 of 2  ·  current
-files     2                    newest  day1.jpg  01:10 today
+files     2                    newest  day1.jpg  01:24 today
 lock      LOCKED               owner SYSTEM  ·  folder + folder above + 2 files
-guard     running              last full check 01:10
+guard     running              last full check 01:25
 
 --------------------------------------------------------------------------------
 
 path      C:\Users\ojhas\guard-ui-demo\Docs
 folder    Docs                 2 of 2
-files     2                    newest  tax-2026.xlsx  01:10 today
+files     2                    newest  tax-2026.xlsx  01:24 today
 lock      LOCKED               owner SYSTEM  ·  folder + folder above + 2 files
-guard     running              last full check 01:10
+guard     running              last full check 01:25
 
 ______________________________________________________________________________________
 
@@ -914,7 +926,7 @@ App-only with the vault on:
  guard> app C:\WINDOWS\system32\WindowsPowerShell\v1.0\powershell.exe
 
   Photos  ·  only powershell.exe will open it
-  account   guard-app-a5ad31          hidden, nobody signs in with it          ok
+  account   guard-app-e856fc          hidden, nobody signs in with it          ok
   access    only powershell.exe, on a working copy after your PIN; you, Explorer, AI agents: placeholders only ok
   your folders Desktop, Documents, Downloads, Pictures, Music, Videos the program may use them, like you ok
   shortcut  Windows PowerShell 5.1 - Photos (guard) <guard data>\links ok

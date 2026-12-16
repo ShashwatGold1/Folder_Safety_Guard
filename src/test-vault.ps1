@@ -33,6 +33,13 @@ $script:Cfg.folders = @(
 try {
     Write-Host "== security vault on ==" -ForegroundColor Cyan
     Check 'off at first' ((Out-Of 'security vault') -match 'Security Vault is Off')
+    # on by default: the first init goes straight into turning it on; just Enter = not now
+    $Z = Join-Path $tmp 'Zeta'; New-Item -ItemType Directory $Z -Force | Out-Null
+    $env:GUARD_AUTOVAULT = '1'; Feed @(''); $o = Out-Of "init $Z"; $env:GUARD_AUTOVAULT = ''
+    Check 'first init: Security Vault is on by default' (($o -match 'on by default') -and ($o -match 'Security Vault: every file'))
+    Check 'just Enter at the PIN: stays Off, nothing changed' (($o -match 'stays Off') -and -not (Read-VaultState) -and (Size "$A\alpha.txt") -gt 0)
+    Unlock-GuardTree -Folder $Z -User $script:User | Out-Null
+    $script:Cfg.folders = @($script:Cfg.folders | Where-Object { $_.path -ne $Z }); $script:Cfg.current = 0
     Feed @('pin-12345678', 'pin-99999999'); $o = Out-Of 'security vault on'
     Check 'PINs differ: nothing changed' (($o -match 'differ') -and -not (Read-VaultState) -and (Size "$A\alpha.txt") -gt 0)
     Feed @($pin, $pin, '00000-00000'); $o = Out-Of 'security vault on'
@@ -170,11 +177,15 @@ try {
     Feed @($pin); $o = Out-Of 'security vault on'
     Check 'on again later: only the PIN (no new setup)' (($o -cmatch 'Security Vault is On\.') -and $o -notmatch 'recovery code\.')
     Feed @($pin); Out-Of 'security vault off' | Out-Null
+    # turned off by the user: a new init leaves it off (on by default only until it was ever set up)
+    $Y = Join-Path $tmp 'Ypsilon'; New-Item -ItemType Directory $Y -Force | Out-Null
+    $env:GUARD_AUTOVAULT = '1'; $o = Out-Of "init $Y"; $env:GUARD_AUTOVAULT = ''
+    Check 'turned off once: init does not turn it on again' (($o -notmatch 'on by default') -and -not (Test-SecurityOn))
     Check 'help security explains it' ((Out-Of 'help security') -match 'Unlock with guard')
     Check 'the old vault commands are gone' ((Out-Of 'unvault x') -match 'unknown command' -and (Out-Of 'open x') -match 'unknown command')
 } finally {
     foreach ($n in 'GUARD_VAULT_ROOT', 'GUARD_VAULT_SOFTCHIP', 'GUARD_VAULT_NOACCOUNT', 'GUARD_VAULT_CODE') { Set-Item "env:$n" '' }
-    foreach ($x in $C, $D, $E) { if ($x -and (Test-Path -LiteralPath $x)) { Unlock-GuardTree -Folder $x -User $script:User | Out-Null } }   # locked by init
+    foreach ($x in $C, $D, $E, $Z, $Y) { if ($x -and (Test-Path -LiteralPath $x)) { Unlock-GuardTree -Folder $x -User $script:User | Out-Null } }   # locked by init
     Remove-Item -LiteralPath $tmp -Recurse -Force -EA SilentlyContinue
 }
 Write-Host "`n$script:pass passed, $script:fail failed"
