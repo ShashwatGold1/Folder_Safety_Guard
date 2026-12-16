@@ -276,6 +276,11 @@ function Write-Host {
 }
 
 function Say([string]$t, [string]$c = 'Gray') { Write-Host $t -ForegroundColor $c }
+function Say-Two([string]$a, [string]$b, [string]$ca = 'Gray', [string]$cb = 'Yellow') {
+    # one line, two colors. Captured output (tests, terminal_UI.md) gets it as one plain line
+    if (-not $script:GuardMargin) { Say ($a + $b) $ca; return }
+    Write-Host $a -ForegroundColor $ca -NoNewline; Write-Host $b -ForegroundColor $cb
+}
 
 # ---- loading dots: "  locking."  "  locking.."  "  locking..."  while a slow step runs ----
 # A background thread redraws the line; the step itself prints nothing meanwhile. Real console
@@ -659,7 +664,7 @@ function Show-FolderBlock($f, [int]$i, $w) {
         return
     }
     Say ("path      {0}" -f $f.path)
-    Say ("folder    {0,-20} {1} of {2}{3}" -f $f.name, ($i+1), $n, $mark)
+    Say-Two ("folder    {0,-20} {1} of {2}" -f $f.name, ($i+1), $n) $mark
     $fl = "files     {0}" -f $st.Files
     if ($st.Newest) { $fl = "{0,-30} newest  {1}  {2}" -f $fl, $st.Newest.Name, (Format-When $st.Newest.LastWriteTime) }
     if ($st.Missing -gt 0) {
@@ -709,6 +714,8 @@ function Show-Status([switch]$All) {
     Say ""; Say $line; Say ""
     Say ("version   guard {0}" -f $script:GuardVersion) 'DarkGray'
     Show-VaultLine
+    if ($script:Cfg.folders.Count -eq 0) { Say "selected  none" }
+    else { Say ("selected  {0}  ·  {1} of {2}" -f (Cur).name, ($script:Cfg.current + 1), $script:Cfg.folders.Count) }
     Show-NextLines $w
     Say ""
 }
