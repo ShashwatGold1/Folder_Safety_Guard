@@ -685,7 +685,7 @@ function Show-FolderBlock($f, [int]$i, $w) {
 
 function Show-Status([switch]$All) {
     # -All: every protected folder (start, cls). Otherwise only the current one.
-    $line = ('=' * 86); $between = ('-' * 80)
+    $line = ('_' * 86); $between = ('-' * 80)
     $w = Get-WatchState
     $script:FolderStates = @{}
     # count first (big folders take a moment), then print the block in one go
