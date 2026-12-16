@@ -760,7 +760,7 @@ unprotect                 unprotect this folder
 
 ---------- Access to specific program ----------
 
-- To open this folder only with one program (just example)
+- To open vaulted folder
 guard> app "C:\Program Files\MyApp\MyApp.exe"
 "@
     Say $g 'Gray'
