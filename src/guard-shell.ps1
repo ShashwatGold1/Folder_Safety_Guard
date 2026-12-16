@@ -651,41 +651,41 @@ function Show-FolderBlock($f, [int]$i, $w) {
     $st = $script:FolderStates[$f.path]; if (-not $st) { $st = Get-FolderState $f }
     $script:FolderStates[$f.path] = $st   # for the next line (not on $f: that would be saved to config.json)
     if (-not $st.Exists) {
-        Say ("folder    {0,-26} {1} of {2}{3}  ·  NOT FOUND" -f $f.name, ($i+1), $n, $mark) 'Red'
         Say ("path      {0}" -f $f.path)
+        Say ("folder    {0,-20} {1} of {2}{3}  ·  NOT FOUND" -f $f.name, ($i+1), $n, $mark) 'Red'
         Say  "files     —"
         Say  "lock      —"
         Say ("guard     {0}" -f $w.Text) $w.Color
         return
     }
-    Say ("folder    {0,-26} {1} of {2}{3}" -f $f.name, ($i+1), $n, $mark)
     Say ("path      {0}" -f $f.path)
+    Say ("folder    {0,-20} {1} of {2}{3}" -f $f.name, ($i+1), $n, $mark)
     $fl = "files     {0}" -f $st.Files
-    if ($st.Newest) { $fl = "{0,-36} newest  {1}  {2}" -f $fl, $st.Newest.Name, (Format-When $st.Newest.LastWriteTime) }
+    if ($st.Newest) { $fl = "{0,-30} newest  {1}  {2}" -f $fl, $st.Newest.Name, (Format-When $st.Newest.LastWriteTime) }
     if ($st.Missing -gt 0) {
         if ($w.Running) { $fl += ("  ·  {0} waiting" -f $st.Missing) } else { $fl += ("  ·  {0} NOT locked" -f $st.Missing) }
     }
     Say $fl
     $what = "owner SYSTEM  ·  folder + folder above"
     if ($st.Editing) {
-        Say ("lock      {0,-26} editing  ·  locks at next logon" -f 'UNLOCKED') 'Red'
-        Say ("guard     {0,-26} not locking new files while editing" -f $w.Text) $w.Color
+        Say ("lock      {0,-20} editing  ·  locks at next logon" -f 'UNLOCKED') 'Red'
+        Say ("guard     {0,-20} not locking new files while editing" -f $w.Text) $w.Color
         return
     }
     $locked = $st.Files - $st.Missing
     if ($locked -gt 0) { $what += (" + {0} files" -f $locked) }
-    if ($st.Missing -gt 0 -and -not $w.Running) { Say ("lock      {0,-26} {1}" -f 'PARTIAL', $what) 'Red' }
-    else { Say ("lock      {0,-26} {1}" -f 'LOCKED', $what) 'Green' }
+    if ($st.Missing -gt 0 -and -not $w.Running) { Say ("lock      {0,-20} {1}" -f 'PARTIAL', $what) 'Red' }
+    else { Say ("lock      {0,-20} {1}" -f 'LOCKED', $what) 'Green' }
     if ($st.EditItems.Count) {
         $names = @($st.EditItems | ForEach-Object { Split-Path $_ -Leaf }); if ($names.Count -gt 3) { $names = @($names[0..2]) + '...' }
-        Say ("editing   {0,-26} {1}  ·  locks at next logon" -f ("{0} unlocked" -f $st.EditItems.Count), ($names -join ', ')) 'Yellow'
+        Say ("editing   {0,-20} {1}  ·  locks at next logon" -f ("{0} unlocked" -f $st.EditItems.Count), ($names -join ', ')) 'Yellow'
     }
-    Say ("guard     {0,-26} {1}" -f $w.Text, $w.Detail) $w.Color
+    Say ("guard     {0,-20} {1}" -f $w.Text, $w.Detail) $w.Color
 }
 
 function Show-Status([switch]$All) {
     # -All: every protected folder (start, cls). Otherwise only the current one.
-    $line = ('-' * 86)
+    $line = ('=' * 86); $between = ('-' * 80)
     $w = Get-WatchState
     $script:FolderStates = @{}
     # count first (big folders take a moment), then print the block in one go
@@ -694,23 +694,23 @@ function Show-Status([switch]$All) {
         $dotsH = Start-GuardDots '  checking folders' 300
         try { foreach ($f in $show) { $script:FolderStates[$f.path] = Get-FolderState $f } } finally { Stop-GuardDots $dotsH }
     }
-    Say $line
+    Say $line; Say ""
     if ($script:Cfg.folders.Count -eq 0) {
         Say "folder    none yet"
-        Say ("guard     {0,-26} nothing to protect" -f $w.Text) $w.Color
+        Say ("guard     {0,-20} nothing to protect" -f $w.Text) $w.Color
     } elseif ($All) {
         for ($i = 0; $i -lt $script:Cfg.folders.Count; $i++) {
             Show-FolderBlock $script:Cfg.folders[$i] $i $w
-            if ($i -lt $script:Cfg.folders.Count - 1) { Say "" }
+            if ($i -lt $script:Cfg.folders.Count - 1) { Say ""; Say $between; Say "" }
         }
     } else {
         Show-FolderBlock (Cur) $script:Cfg.current $w
     }
-    Say $line
+    Say ""; Say $line; Say ""
     Say ("version   guard {0}" -f $script:GuardVersion) 'DarkGray'
-    Say ""
     Show-VaultLine
     Show-NextLines $w
+    Say ""
 }
 
 # ---- command table --------------------------------------------------------
@@ -757,9 +757,14 @@ skip                      show never-locked files
 skip <pattern>            never lock <pattern> files
 skip remove <pattern>     lock <pattern> files again
 unprotect                 unprotect this folder
+
+---------- Access to specific program ----------
+
+- To open this folder only with one program (just example)
+guard> app "C:\Program Files\MyApp\MyApp.exe"
 "@
     Say $g 'Gray'
-    Say ""; Say ""
+    Say ""
 }
 
 # ---- commands -------------------------------------------------------------
@@ -1714,9 +1719,8 @@ function Show-NextLines($w) {
     # 'update' and 'next' under the status block; 'next' only when something needs you
     if (-not $w) { $w = Get-WatchState }
     $s = Read-WatchStatus
-    $printed = $false
     if ($s -and (Test-GuardNewer $s.latest)) {
-        Say "update    New version is available. Type  update  to keep guard up to date." 'Yellow'; $printed = $true
+        Say "update    New version is available. Type  update  to keep guard up to date." 'Yellow'
     }
     $next = $null
     if ($script:Cfg.folders.Count -eq 0) { $next = 'init / init <path>' }
@@ -1738,8 +1742,7 @@ function Show-NextLines($w) {
             }
         }
     }
-    if ($next) { Say ("next      {0}" -f $next) 'Yellow'; $printed = $true }
-    if ($printed) { Say "" }
+    if ($next) { Say ("next      {0}" -f $next) 'Yellow' }
 }
 
 # ---- dispatcher -----------------------------------------------------------

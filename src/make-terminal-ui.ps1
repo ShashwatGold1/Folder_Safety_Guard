@@ -86,7 +86,7 @@ try {
     Add ''
     Add '### `guard` in Command Prompt or PowerShell'
     Block @"
- Requesting Admin Access...
+Requesting Admin Access...
 guard is open in its own window: only programs with admin rights can type into it.
 this terminal waits until you close guard.
 "@

@@ -906,10 +906,10 @@ function Cmd-VaultPin {
 }
 
 function Show-VaultLine {
-    # under the status block, only while the Security Vault is on
+    # under the status block, always: on or off
     try {
         $s = Read-VaultState
-        if (-not $s -or -not $s.on) { return }
+        if (-not $s -or -not $s.on) { Say "vault     Security Vault off" 'DarkGray'; return }
         $n = @($s.open).Count
         if ($n) { Say ("vault     Security Vault on  -  {0} file(s) unlocked, they lock again by themselves" -f $n) 'Yellow' }
         else { Say "vault     Security Vault on" 'Green' }

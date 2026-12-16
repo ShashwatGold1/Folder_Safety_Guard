@@ -13,7 +13,7 @@ on test folders (`src\make-terminal-ui.ps1`, run as administrator); run it again
 
 ### `guard` in Command Prompt or PowerShell
 ```text
- Requesting Admin Access...
+Requesting Admin Access...
 guard is open in its own window: only programs with admin rights can type into it.
 this terminal waits until you close guard.
 ```
@@ -66,13 +66,20 @@ skip <pattern>            never lock <pattern> files
 skip remove <pattern>     lock <pattern> files again
 unprotect                 unprotect this folder
 
+---------- Access to specific program ----------
 
---------------------------------------------------------------------------------------
+- To open this folder only with one program (just example)
+guard> app "C:\Program Files\MyApp\MyApp.exe"
+
+======================================================================================
+
 folder    none yet
-guard     running                    nothing to protect
---------------------------------------------------------------------------------------
-version   guard 1.5
+guard     running              nothing to protect
 
+======================================================================================
+
+version   guard 1.5
+vault     Security Vault off
 next      init / init <path>
 ```
 
@@ -166,20 +173,26 @@ A number that is not in the list:
 
 ### The status block (after every command, current folder; all folders at start and after cls)
 ```text
---------------------------------------------------------------------------------------
-folder    Photos                     1 of 2  ·  current
-path      C:\Users\ojhas\guard-ui-demo\Photos
-files     4                          newest  old.bak  00:20 today
-lock      LOCKED                     owner SYSTEM  ·  folder + folder above + 4 files
-guard     running                    last full check 00:20
+======================================================================================
 
-folder    Docs                       2 of 2
+path      C:\Users\ojhas\guard-ui-demo\Photos
+folder    Photos               1 of 2  ·  current
+files     4                    newest  old.bak  00:45 today
+lock      LOCKED               owner SYSTEM  ·  folder + folder above + 4 files
+guard     running              last full check 00:45
+
+--------------------------------------------------------------------------------
+
 path      C:\Users\ojhas\guard-ui-demo\Docs
-files     2                          newest  tax-2026.xlsx  00:20 today
-lock      LOCKED                     owner SYSTEM  ·  folder + folder above + 2 files
-guard     running                    last full check 00:20
---------------------------------------------------------------------------------------
+folder    Docs                 2 of 2
+files     2                    newest  tax-2026.xlsx  00:45 today
+lock      LOCKED               owner SYSTEM  ·  folder + folder above + 2 files
+guard     running              last full check 00:45
+
+======================================================================================
+
 version   guard 1.5
+vault     Security Vault off
 ```
 
 ### `check`
@@ -485,6 +498,11 @@ skip                      show never-locked files
 skip <pattern>            never lock <pattern> files
 skip remove <pattern>     lock <pattern> files again
 unprotect                 unprotect this folder
+
+---------- Access to specific program ----------
+
+- To open this folder only with one program (just example)
+guard> app "C:\Program Files\MyApp\MyApp.exe"
 ```
 
 ### `update`
@@ -583,11 +601,11 @@ Cancelled here:
  guard> list
 
   4 files, 1 folder, newest first
-    1  old.bak                      2026-12-17 00:20       3 B
-    2  trip\day1.jpg                2026-12-17 00:20       3 B
-    3  family.png                   2026-12-17 00:20       3 B
-    4  trip                         2026-12-17 00:20    folder
-    5  beach.jpg                    2026-12-17 00:20       3 B
+    1  trip\day1.jpg                2026-12-17 00:45       3 B
+    2  old.bak                      2026-12-17 00:45       3 B
+    3  trip                         2026-12-17 00:45    folder
+    4  family.png                   2026-12-17 00:45       3 B
+    5  beach.jpg                    2026-12-17 00:45       3 B
 ```
 
 ### `list all`
@@ -595,15 +613,15 @@ Cancelled here:
  guard> list all
 
   Photos         C:\Users\ojhas\guard-ui-demo\Photos   4 files, 1 folder
-    1  old.bak                      2026-12-17 00:20       3 B
-    2  trip\day1.jpg                2026-12-17 00:20       3 B
-    3  family.png                   2026-12-17 00:20       3 B
-    4  trip                         2026-12-17 00:20    folder
-    5  beach.jpg                    2026-12-17 00:20       3 B
+    1  trip\day1.jpg                2026-12-17 00:45       3 B
+    2  old.bak                      2026-12-17 00:45       3 B
+    3  trip                         2026-12-17 00:45    folder
+    4  family.png                   2026-12-17 00:45       3 B
+    5  beach.jpg                    2026-12-17 00:45       3 B
 
   Docs           C:\Users\ojhas\guard-ui-demo\Docs   2 files
-    1  tax-2026.xlsx                2026-12-17 00:20       3 B
-    2  invoice.pdf                  2026-12-17 00:20       3 B
+    1  tax-2026.xlsx                2026-12-17 00:45       3 B
+    2  invoice.pdf                  2026-12-17 00:45       3 B
 ```
 
 ### `edit`
@@ -630,7 +648,7 @@ Cancelled here:
 ```text
  guard> edit beach
 
-  beach.jpg                    2026-12-17 00:20       3 B   C:\Users\ojhas\guard-ui-demo\Photos
+  beach.jpg                    2026-12-17 00:45       3 B   C:\Users\ojhas\guard-ui-demo\Photos
 
   unlocked  beach.jpg                                                          ok
   only these: edit, rename, delete freely. the folder and everything else stay locked.
@@ -682,7 +700,7 @@ Nothing matches:
 ```text
  guard> delete family
 
-  family.png                   2026-12-17 00:20       3 B   C:\Users\ojhas\guard-ui-demo\Photos
+  family.png                   2026-12-17 00:45       3 B   C:\Users\ojhas\guard-ui-demo\Photos
 
   Delete this file?
   > 1  yes
@@ -709,7 +727,7 @@ Cancelled here:
 ```text
  guard> move beach
 
-  beach.jpg                    2026-12-17 00:20       3 B   C:\Users\ojhas\guard-ui-demo\Photos
+  beach.jpg                    2026-12-17 00:45       3 B   C:\Users\ojhas\guard-ui-demo\Photos
 
   Where to?
   type a folder path then Enter > C:\Users\ojhas\guard-ui-demo\Backup
@@ -765,8 +783,8 @@ Only this program may open the folder (here: PowerShell):
  guard> app C:\WINDOWS\system32\WindowsPowerShell\v1.0\powershell.exe
 
   Photos  ·  only powershell.exe will open it
-  account   guard-app-6bf674          hidden, nobody signs in with it          ok
-  access    only guard-app-6bf674     you, Explorer, AI agents: access denied  ok
+  account   guard-app-0ab82a          hidden, nobody signs in with it          ok
+  access    only guard-app-0ab82a     you, Explorer, AI agents: access denied  ok
   your folders Desktop, Documents, Downloads, Pictures, Music, Videos the program may use them, like you ok
   shortcut  Windows PowerShell 5.1 - Photos (guard) <guard data>\links ok
 
@@ -779,7 +797,7 @@ Only this program may open the folder (here: PowerShell):
  guard> app
 
   Photos is app-only:  only C:\WINDOWS\system32\WindowsPowerShell\v1.0\powershell.exe can open it, started from its shortcut
-  account     guard-app-6bf674  (hidden, nobody signs in with it)
+  account     guard-app-0ab82a  (hidden, nobody signs in with it)
   app open  opens it now  ·  app off  gives the folder back to you
 ```
 
@@ -844,21 +862,25 @@ Cancelled here:
 
 ### The status block with the vault on
 ```text
---------------------------------------------------------------------------------------
-folder    Photos                     1 of 2  ·  current
+======================================================================================
+
 path      C:\Users\ojhas\guard-ui-demo\Photos
-files     2                          newest  day1.jpg  00:20 today
-lock      LOCKED                     owner SYSTEM  ·  folder + folder above + 2 files
-guard     running                    last full check 00:21
+folder    Photos               1 of 2  ·  current
+files     2                    newest  day1.jpg  00:45 today
+lock      LOCKED               owner SYSTEM  ·  folder + folder above + 2 files
+guard     running              last full check 00:46
 
-folder    Docs                       2 of 2
+--------------------------------------------------------------------------------
+
 path      C:\Users\ojhas\guard-ui-demo\Docs
-files     2                          newest  tax-2026.xlsx  00:20 today
-lock      LOCKED                     owner SYSTEM  ·  folder + folder above + 2 files
-guard     running                    last full check 00:21
---------------------------------------------------------------------------------------
-version   guard 1.5
+folder    Docs                 2 of 2
+files     2                    newest  tax-2026.xlsx  00:45 today
+lock      LOCKED               owner SYSTEM  ·  folder + folder above + 2 files
+guard     running              last full check 00:46
 
+======================================================================================
+
+version   guard 1.5
 vault     Security Vault on
 ```
 
@@ -889,7 +911,7 @@ App-only with the vault on:
  guard> app C:\WINDOWS\system32\WindowsPowerShell\v1.0\powershell.exe
 
   Photos  ·  only powershell.exe will open it
-  account   guard-app-571df9          hidden, nobody signs in with it          ok
+  account   guard-app-5e7c5f          hidden, nobody signs in with it          ok
   access    only powershell.exe, on a working copy after your PIN; you, Explorer, AI agents: placeholders only ok
   your folders Desktop, Documents, Downloads, Pictures, Music, Videos the program may use them, like you ok
   shortcut  Windows PowerShell 5.1 - Photos (guard) <guard data>\links ok
@@ -1000,13 +1022,20 @@ skip <pattern>            never lock <pattern> files
 skip remove <pattern>     lock <pattern> files again
 unprotect                 unprotect this folder
 
+---------- Access to specific program ----------
 
---------------------------------------------------------------------------------------
+- To open this folder only with one program (just example)
+guard> app "C:\Program Files\MyApp\MyApp.exe"
+
+======================================================================================
+
 folder    none yet
-guard     running                    nothing to protect
---------------------------------------------------------------------------------------
-version   guard 1.5
+guard     running              nothing to protect
 
+======================================================================================
+
+version   guard 1.5
+vault     Security Vault off
 next      init / init <path>
 ```
 
