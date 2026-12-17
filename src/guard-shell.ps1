@@ -1463,7 +1463,7 @@ guard starts it as the hidden account, so it reads and saves in the folder norma
 The program may also use your Desktop, Documents, Downloads, Pictures, Music and
 Videos, like you; guard's delete lock covers it in every protected folder too.
 Security Vault on: the folder stays sealed. The shortcut asks Yes, then your PIN; the
-files open in a working copy in the hidden account's own Documents, every save goes
+files open in a working copy in C:\Users\guard-app-...\_guard, every save goes
 into the vault (guard does it), and when the program closes it is all sealed again.
 Right-click Unlock does not work on this folder: only the program opens it.
 Whatever that program starts (plugins, its file dialog) can read the folder too, and

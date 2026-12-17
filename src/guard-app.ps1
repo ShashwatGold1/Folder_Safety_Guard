@@ -13,7 +13,7 @@
 #                       Music and Videos, like you. Guard's delete lock covers it there too.
 # With the Security Vault on, the folder stays sealed (placeholders, as for every vault folder).
 # The shortcut asks Windows' Yes, then the PIN. guard opens the files into a working copy in the
-# hidden account's own Documents (nobody else can read it), starts the program, and copies every
+# hidden account's own _guard folder (nobody else can read it), starts the program, and copies every
 # save into the vault itself (never the program). When the program closes, the last saves go in
 # and the working copy is wiped. A crash or a restart: the background guard finishes it.
 # Honest limits: whatever that program starts (plugins, its file dialog) has the same access;
@@ -304,7 +304,8 @@ function Initialize-GuardAppProfile($F) {
 }
 function Get-GuardAppWorkDir($F) {
     $p = Get-GuardAppProfile (Get-GuardAppSid $F.app.account); if (-not $p) { return $null }
-    return (Join-Path $p ('Documents\' + (Split-Path $F.path.TrimEnd('\') -Leaf)))
+    # C:\Users\guard-app-xxxxxx\_guard\<folder>: on its own, first in the list (the _)
+    return (Join-Path $p ('_guard\' + (Split-Path $F.path.TrimEnd('\') -Leaf)))
 }
 function Get-GuardAppWorkFiles([string]$Work) {
     # real files only: a link is never followed nor read (the account could point one anywhere)
@@ -397,7 +398,7 @@ function Test-GuardAppSessionLive($Rec) {
     try { $p = Get-Process -Id ([int]$Rec.pid) -ErrorAction Stop; return ($p.StartTime.ToUniversalTime().ToString('o') -eq [string]$Rec.pidStart) } catch { return $false }
 }
 function Open-GuardAppWork($F, $Keys, [string]$User) {
-    # every sealed file of the folder -> the working copy, in the account's own Documents.
+    # every sealed file of the folder -> the working copy, in the account's own _guard folder.
     # Returns @{ Work; Seen; Initial; Vault }. Throws on any problem (then nothing is left behind).
     $s = Read-VaultState; $v = Get-SecureVault $s $F.path
     if (-not $v) { throw 'the folder is not in the Security Vault' }
@@ -698,7 +699,7 @@ function Cmd-App([string]$Arg) {
     }
     Say ""
     Say ("  Folder is App-only: only {0} opened from its shortcut can open it." -f [IO.Path]::GetFileName($exe)) 'Green'
-    if ($sealed) { Say "  the shortcut asks Windows' Yes, then your PIN. its files are in its own Documents while it is open." 'DarkGray' }
+    if ($sealed) { Say "  the shortcut asks Windows' Yes, then your PIN. its files are in  C:\Users\$acct\_guard  while it is open." 'DarkGray' }
     else { Say "  the shortcut asks Windows' Yes. click Yes only when you opened it yourself." 'DarkGray' }
 }
 function Cmd-AppOff($F) {

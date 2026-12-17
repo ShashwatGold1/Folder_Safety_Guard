@@ -1,6 +1,6 @@
 # guard - what the terminal shows
 
-The exact text guard 1.7 prints, for every command. Made by running each command for real
+The exact text guard 1.9 prints, for every command. Made by running each command for real
 on test folders (`src\make-terminal-ui.ps1`, run as administrator); run it again after a change.
 
 - Folder names, file names, dates and counts are from the test folders: yours will differ.
@@ -78,7 +78,7 @@ guard     running              nothing to protect
 
 ______________________________________________________________________________________
 
-version   guard 1.7
+version   guard 1.9
 vault     Security Vault off
 selected  none
 next      init / init <path>
@@ -86,7 +86,7 @@ next      init / init <path>
 
 ### `guard -v` / `guard --version`
 ```text
-guard 1.7
+guard 1.9
 ```
 
 ## Guard
@@ -190,21 +190,21 @@ ________________________________________________________________________________
 
 path      C:\Users\ojhas\guard-ui-demo\Photos
 folder    Photos               1 of 2  ·  current
-files     4                    newest  day1.jpg  01:24 today
+files     4                    newest  day1.jpg  00:29 today
 lock      LOCKED               owner SYSTEM  ·  folder + folder above + 4 files
-guard     running              last full check 01:24
+guard     running              last full check 00:29
 
 --------------------------------------------------------------------------------
 
 path      C:\Users\ojhas\guard-ui-demo\Docs
 folder    Docs                 2 of 2
-files     2                    newest  tax-2026.xlsx  01:24 today
+files     2                    newest  tax-2026.xlsx  00:29 today
 lock      LOCKED               owner SYSTEM  ·  folder + folder above + 2 files
-guard     running              last full check 01:24
+guard     running              last full check 00:29
 
 ______________________________________________________________________________________
 
-version   guard 1.7
+version   guard 1.9
 vault     Security Vault off
 selected  Photos  ·  1 of 2
 ```
@@ -236,7 +236,7 @@ selected  Photos  ·  1 of 2
   fix   samples     suspicious files are sent to Microsoft by itself
                     a file of yours could be uploaded without a question.
                     check fix
-  ok    updates     last update 11 Dec 2026  (6 days ago)
+  ok    updates     last update 17 Dec 2026  (1 days ago)
   ok    core        memory integrity on, sign-in protection on
   info  startup     no startup PIN (your choice). someone with this PC alone for a while could change Windows
                     and plant spyware. keep the PC where others can't get at it; guard vaults stay locked either way.
@@ -458,7 +458,7 @@ Here with a name that is not allowed (nothing changed):
   The program may also use your Desktop, Documents, Downloads, Pictures, Music and
   Videos, like you; guard's delete lock covers it in every protected folder too.
   Security Vault on: the folder stays sealed. The shortcut asks Yes, then your PIN; the
-  files open in a working copy in the hidden account's own Documents, every save goes
+  files open in a working copy in C:\Users\guard-app-...\_guard, every save goes
   into the vault (guard does it), and when the program closes it is all sealed again.
   Right-click Unlock does not work on this folder: only the program opens it.
   Whatever that program starts (plugins, its file dialog) can read the folder too, and
@@ -524,7 +524,7 @@ When this PC already has the newest version (when there is a newer one, it downl
 
 ```text
  guard> update
-  you have the newest version (1.7)
+  you have the newest version (1.9)
 ```
 
 ### `uninstall`
@@ -615,11 +615,11 @@ Cancelled here:
  guard> list
 
   4 files, 1 folder, newest first
-    1  trip\day1.jpg                2026-12-17 01:24       3 B
-    2  trip                         2026-12-17 01:24    folder
-    3  old.bak                      2026-12-17 01:24       3 B
-    4  family.png                   2026-12-17 01:24       3 B
-    5  beach.jpg                    2026-12-17 01:24       3 B
+    1  trip\day1.jpg                2026-12-18 00:29       3 B
+    2  trip                         2026-12-18 00:29    folder
+    3  old.bak                      2026-12-18 00:29       3 B
+    4  family.png                   2026-12-18 00:29       3 B
+    5  beach.jpg                    2026-12-18 00:29       3 B
 ```
 
 ### `list all`
@@ -627,15 +627,15 @@ Cancelled here:
  guard> list all
 
   Photos         C:\Users\ojhas\guard-ui-demo\Photos   4 files, 1 folder
-    1  trip\day1.jpg                2026-12-17 01:24       3 B
-    2  trip                         2026-12-17 01:24    folder
-    3  old.bak                      2026-12-17 01:24       3 B
-    4  family.png                   2026-12-17 01:24       3 B
-    5  beach.jpg                    2026-12-17 01:24       3 B
+    1  trip\day1.jpg                2026-12-18 00:29       3 B
+    2  trip                         2026-12-18 00:29    folder
+    3  old.bak                      2026-12-18 00:29       3 B
+    4  family.png                   2026-12-18 00:29       3 B
+    5  beach.jpg                    2026-12-18 00:29       3 B
 
   Docs           C:\Users\ojhas\guard-ui-demo\Docs   2 files
-    1  tax-2026.xlsx                2026-12-17 01:24       3 B
-    2  invoice.pdf                  2026-12-17 01:24       3 B
+    1  tax-2026.xlsx                2026-12-18 00:29       3 B
+    2  invoice.pdf                  2026-12-18 00:29       3 B
 ```
 
 ### `edit`
@@ -662,7 +662,7 @@ Cancelled here:
 ```text
  guard> edit beach
 
-  beach.jpg                    2026-12-17 01:24       3 B   C:\Users\ojhas\guard-ui-demo\Photos
+  beach.jpg                    2026-12-18 00:29       3 B   C:\Users\ojhas\guard-ui-demo\Photos
 
   unlocked  beach.jpg                                                          ok
   only these: edit, rename, delete freely. the folder and everything else stay locked.
@@ -714,7 +714,7 @@ Nothing matches:
 ```text
  guard> delete family
 
-  family.png                   2026-12-17 01:24       3 B   C:\Users\ojhas\guard-ui-demo\Photos
+  family.png                   2026-12-18 00:29       3 B   C:\Users\ojhas\guard-ui-demo\Photos
 
   Delete this file?
   > 1  yes
@@ -741,7 +741,7 @@ Cancelled here:
 ```text
  guard> move beach
 
-  beach.jpg                    2026-12-17 01:24       3 B   C:\Users\ojhas\guard-ui-demo\Photos
+  beach.jpg                    2026-12-18 00:29       3 B   C:\Users\ojhas\guard-ui-demo\Photos
 
   Where to?
   type a folder path then Enter > C:\Users\ojhas\guard-ui-demo\Backup
@@ -797,8 +797,8 @@ Only this program may open the folder (here: PowerShell):
  guard> app C:\WINDOWS\system32\WindowsPowerShell\v1.0\powershell.exe
 
   Photos  ·  only powershell.exe will open it
-  account   guard-app-ef599d          hidden, nobody signs in with it          ok
-  access    only guard-app-ef599d     you, Explorer, AI agents: access denied  ok
+  account   guard-app-151a9c          hidden, nobody signs in with it          ok
+  access    only guard-app-151a9c     you, Explorer, AI agents: access denied  ok
   your folders Desktop, Documents, Downloads, Pictures, Music, Videos the program may use them, like you ok
   shortcut  Windows PowerShell 5.1 - Photos (guard) <guard data>\links ok
 
@@ -811,7 +811,7 @@ Only this program may open the folder (here: PowerShell):
  guard> app
 
   Photos is app-only:  only C:\WINDOWS\system32\WindowsPowerShell\v1.0\powershell.exe can open it, started from its shortcut
-  account     guard-app-ef599d  (hidden, nobody signs in with it)
+  account     guard-app-151a9c  (hidden, nobody signs in with it)
   app open  opens it now  ·  app off  gives the folder back to you
 ```
 
@@ -880,21 +880,21 @@ ________________________________________________________________________________
 
 path      C:\Users\ojhas\guard-ui-demo\Photos
 folder    Photos               1 of 2  ·  current
-files     2                    newest  day1.jpg  01:24 today
+files     2                    newest  day1.jpg  00:29 today
 lock      LOCKED               owner SYSTEM  ·  folder + folder above + 2 files
-guard     running              last full check 01:25
+guard     running              last full check 00:30
 
 --------------------------------------------------------------------------------
 
 path      C:\Users\ojhas\guard-ui-demo\Docs
 folder    Docs                 2 of 2
-files     2                    newest  tax-2026.xlsx  01:24 today
+files     2                    newest  tax-2026.xlsx  00:29 today
 lock      LOCKED               owner SYSTEM  ·  folder + folder above + 2 files
-guard     running              last full check 01:25
+guard     running              last full check 00:30
 
 ______________________________________________________________________________________
 
-version   guard 1.7
+version   guard 1.9
 vault     Security Vault on
 selected  Photos  ·  1 of 2
 ```
@@ -926,13 +926,13 @@ App-only with the vault on:
  guard> app C:\WINDOWS\system32\WindowsPowerShell\v1.0\powershell.exe
 
   Photos  ·  only powershell.exe will open it
-  account   guard-app-e856fc          hidden, nobody signs in with it          ok
+  account   guard-app-66d0a2          hidden, nobody signs in with it          ok
   access    only powershell.exe, on a working copy after your PIN; you, Explorer, AI agents: placeholders only ok
   your folders Desktop, Documents, Downloads, Pictures, Music, Videos the program may use them, like you ok
   shortcut  Windows PowerShell 5.1 - Photos (guard) <guard data>\links ok
 
   Folder is App-only: only powershell.exe opened from its shortcut can open it.
-  the shortcut asks Windows' Yes, then your PIN. its files are in its own Documents while it is open.
+  the shortcut asks Windows' Yes, then your PIN. its files are in  C:\Users\guard-app-66d0a2\_guard  while it is open.
 ```
 
 ### `app off`
@@ -1049,7 +1049,7 @@ guard     running              nothing to protect
 
 ______________________________________________________________________________________
 
-version   guard 1.7
+version   guard 1.9
 vault     Security Vault off
 selected  none
 next      init / init <path>

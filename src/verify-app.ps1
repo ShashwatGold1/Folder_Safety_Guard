@@ -164,7 +164,7 @@ try {
     $vs = Read-VaultState; $keys = Open-VaultKeys $vs $vpin; $V = Get-SecureVault $vs $Dir
     $w = Open-GuardAppWork $cf $keys $script:User
     $prof = Get-GuardAppProfile $sid
-    Check 'working copy: in the account''s own Documents' ($w.Work -ieq (Join-Path $prof 'Documents\Data'))
+    Check 'working copy: in the account''s own _guard folder' ($w.Work -ieq (Join-Path $prof '_guard\Data'))
     Check 'working copy: every file, real again' ((Get-Content "$($w.Work)\secret.txt" -Raw) -match 'TOPSECRET-app' -and (Get-Content "$($w.Work)\sub\deep.txt" -Raw) -match 'TOPSECRET-deep')
     $wAces = @((Get-Acl "$($w.Work)\secret.txt").Access | Where-Object { $_.AccessControlType -eq 'Allow' } | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value } | Select-Object -Unique)
     Check 'working copy: only the account, SYSTEM and administrators' (@($wAces | Where-Object { @('S-1-5-18', 'S-1-5-32-544', $sid) -notcontains $_ }).Count -eq 0 -and ($wAces -contains $sid))
