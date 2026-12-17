@@ -219,6 +219,20 @@ function Grant-GuardAppUserDirs([string]$User, [string]$AppSid) {
     foreach ($d in @($u.Dirs)) { $ok = (Invoke-Icacls @($d, '/grant', "*${AppSid}:(OI)(CI)M")).Ok -and $ok }
     return $ok
 }
+function Grant-GuardAppExeDir([string]$Exe, [string]$AppSid) {
+    # a program installed only for you (AppData...): its folder is private to you, so the hidden
+    # account could not even start it. It may read it, and save there (settings, logs), like you.
+    # Program Files and Windows: everyone may read them already.
+    if (-not $Exe -or -not $AppSid -or (Test-GuardAppExePlace $Exe)) { return $true }
+    $d = Split-Path $Exe -Parent
+    if (-not (Test-Path -LiteralPath $d -PathType Container)) { return $false }
+    return (Invoke-Icacls @($d, '/grant', "*${AppSid}:(OI)(CI)M")).Ok
+}
+function Revoke-GuardAppExeDir([string]$Exe, [string]$AppSid) {
+    if (-not $Exe -or -not $AppSid -or (Test-GuardAppExePlace $Exe)) { return }
+    $d = Split-Path $Exe -Parent
+    if (Test-Path -LiteralPath $d) { Invoke-Icacls @($d, '/remove:g', "*$AppSid") | Out-Null }
+}
 function Revoke-GuardAppUserDirs([string]$User, [string]$AppSid) {
     if (-not $AppSid) { return }
     $u = Get-GuardAppUserDirs $User
@@ -518,6 +532,7 @@ function Start-GuardApp($F, [string[]]$ArgList = @(), [string]$WorkDir = '') {
     if (-not (Test-Path -LiteralPath $F.path)) { return @{ Ok = $false; Text = "the folder is not there: $($F.path)" } }
     if (-not $WorkDir) { $WorkDir = $F.path }
     $cred = Get-GuardAppCredential $F.app.account
+    [void](Grant-GuardAppExeDir $F.app.exe (Get-GuardAppSid $F.app.account))
     $sp = @{ FilePath = $F.app.exe; Credential = $cred; LoadUserProfile = $true; WorkingDirectory = $WorkDir; PassThru = $true; ErrorAction = 'Stop' }
     if ($ArgList.Count) { $sp.ArgumentList = $ArgList }
     # Windows sometimes refuses a start right after the account's last program ended ("The
@@ -666,6 +681,10 @@ function Cmd-App([string]$Arg) {
     if (Invoke-WithDots '  your folders for the program too' { Grant-GuardAppUserDirs $script:User $sid }) {
         Ok "your folders" ((@($uDirs.Dirs | ForEach-Object { Split-Path $_ -Leaf }) -join ', ')) "the program may use them, like you"
     } else { Say "  some of your folders could not be opened to the program: it may not see them" 'Yellow' }
+    if (-not (Test-GuardAppExePlace $exe)) {
+        if (Grant-GuardAppExeDir $exe $sid) { Ok "program" (Split-Path $exe -Parent) "installed only for you: opened to the program's account" }
+        else { Say "  the program's own folder could not be opened to its account: it may not start" 'Yellow' }
+    }
     $f | Add-Member -NotePropertyName app -NotePropertyValue ([pscustomobject]@{ exe = $exe; account = $acct; added = (Get-Date).ToString('o') }) -Force
     Save-GuardConfig -Config $script:Cfg -User $script:User
     Update-GuardAppDenies $script:Cfg
@@ -689,7 +708,7 @@ function Cmd-AppOff($F) {
     $sid = Get-GuardAppSid $F.app.account
     $ok = Invoke-WithDots '  giving the folder back to you' {
         $r = Remove-GuardAppAccess $F.path $script:User $sid
-        if ($sid) { Invoke-Icacls @($F.path, '/remove:d', "*$sid") | Out-Null; Revoke-GuardAppUserDirs $script:User $sid; Remove-GuardAppDenies $script:Cfg $sid }
+        if ($sid) { Invoke-Icacls @($F.path, '/remove:d', "*$sid") | Out-Null; Revoke-GuardAppUserDirs $script:User $sid; Revoke-GuardAppExeDir $F.app.exe $sid; Remove-GuardAppDenies $script:Cfg $sid }
         $r
     }
     if (-not $ok) { Say "  FAIL  the folder's permissions could not be changed back. it stays app-only." 'Red'; return }
@@ -723,6 +742,7 @@ function Remove-GuardAppFor($F) {
     if ($sid) {
         try { Invoke-Icacls @($F.path, '/remove:d', "*$sid") | Out-Null } catch { }
         try { Revoke-GuardAppUserDirs $script:User $sid } catch { }
+        try { Revoke-GuardAppExeDir $F.app.exe $sid } catch { }
         try { Remove-GuardAppDenies $script:Cfg $sid } catch { }
     }
     try { Remove-GuardAppLinks $F $script:User } catch { }

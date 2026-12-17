@@ -20,6 +20,7 @@ function Get-VaultAccount { return "gv-$tag" }
 function Test-VaultSoftChip { return $true }
 function New-VaultRecoveryCode { return '11111-22222-33333-44444-55555-66666' }
 function Set-SecureMenu([switch]$Off) { }
+function Test-GuardAutoVault { return $false }   # init here: no PIN question (the vault is turned on below)
 $vpin = 'test-pin-1234'
 $script:GuardAppLinkDir = Join-Path $work 'links'; New-Item -ItemType Directory $script:GuardAppLinkDir -Force | Out-Null
 $script:pass = 0; $script:fail = 0
@@ -135,6 +136,17 @@ try {
         $alive | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -EA SilentlyContinue }
         if ((Split-Path $g -Leaf) -eq 'charmap.exe') { Check 'a classic window program runs as the account' ($r.Ok -and $alive.Count -ge 1) }
     }
+
+    Write-Host "`n== a program installed only for you (private folder, like AppData\Local) ==" -ForegroundColor Cyan
+    $myDir = Join-Path $TestRoot 'MyProg'; New-Item -ItemType Directory $myDir -Force | Out-Null
+    icacls $myDir /inheritance:r /grant "$($script:User):(OI)(CI)F" '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+    $myExe = Join-Path $myDir 'my-prog.exe'; Copy-Item $psExe $myExe
+    $sidA = Get-GuardAppSid $acct
+    $myF = [pscustomobject]@{ path = $Dir; name = 'x'; app = [pscustomobject]@{ exe = $myExe; account = $acct } }
+    $x = As-App $myF "'START-OK'"
+    Check 'a program in your private folder starts as the account (its folder opened to it)' ($x -match 'START-OK' -and (icacls $myDir | Out-String) -match ([regex]::Escape($sidA) + '|' + [regex]::Escape($acct)))
+    Revoke-GuardAppExeDir $myExe $sidA
+    Check 'app off takes that back' ((icacls $myDir | Out-String) -notmatch ([regex]::Escape($sidA) + '|' + [regex]::Escape($acct)))
 
     Write-Host "`n== Security Vault on, with an app-only folder ==" -ForegroundColor Cyan
     Feed @($vpin, $vpin, '11111-22222-33333-44444-55555-66666'); $o = Out-Of 'security vault on'; Write-Host $o -ForegroundColor DarkGray
